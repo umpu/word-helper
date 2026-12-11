@@ -1,0 +1,49 @@
+Third-party data
+================
+
+This app bundles the dictionary data of:
+
+  FreeDict English-Russian (eng-rus), version 2026.12.07
+  https://freedict.org/downloads/
+  https://download.freedict.org/dictionaries/eng-rus/2026.12.07/
+
+Copyright and license, verbatim from the TEI header of the supplied
+eng-rus.tei file:
+
+  Copyright (C) 2002-2026 Wiktionary contributors
+  Copyright (C) 2014-2026 Karl Bartel (WikDict)
+  Licensed under the Creative Commons Attribution-ShareAlike 4.0
+  International license
+  <https://creativecommons.org/licenses/by-sa/4.0/legalcode>
+
+  Base data from Wiktionary.org via DBnary.
+  Automatic creation of this bilingual dictionary by WikDict.
+  http://www.wikdict.com/
+
+The complete license text as shipped with the dictionary is in
+Resources/FreeDict-eng-rus-COPYING.txt. The same file begins with the
+following words (verbatim from the supply):
+
+  CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
+  LEGAL SERVICES. DISTRIBUTION OF THIS LICENSE DOES NOT CREATE AN
+  ATTORNEY-CLIENT RELATIONSHIP. CREATIVE COMMONS PROVIDES THIS INFORMATION
+  ON AN "AS-IS" BASIS. CREATIVE COMMONS MAKES NO WARRANTIES REGARDING THE
+  INFORMATION PROVIDED, AND DISCLAIMS LIABILITY FOR DAMAGES RESULTING FROM
+  ITS USE.
+
+Changes made by this project
+----------------------------
+
+The dictionary data was transformed into a SQLite database by
+tools/build_dict.py:
+
+  - the TEI XML was parsed and reduced to headword, part of speech and the
+    Russian translations (definitions and pronunciations were dropped);
+  - entries with the same headword and part of speech were merged;
+  - duplicate translations for the same entry were removed;
+  - a folded, lowercased lookup key was added.
+
+The resulting database (Resources/dict.sqlite) is a derivative of the
+dictionary data and is distributed under CC BY-SA 4.0, the same license as
+the original. The application source code is licensed separately under the
+MIT license (see LICENSE).

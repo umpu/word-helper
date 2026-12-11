@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          python3 --version
+
+      - name: Build dictionary (TEI -> SQLite)
+        run: python3 tools/build_dict.py --out Resources/dict.sqlite
+
+      - name: Archive without signing
+        run: |
+          xcodebuild \
+            -project WordHelper.xcodeproj \
+            -scheme WordHelper \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/WordHelper.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            archive
+
+      - name: Package unsigned .ipa
+        run: |
+          mkdir -p build/Payload
+          cp -R build/WordHelper.xcarchive/Products/Applications/WordHelper.app build/Payload/
+          cd build
+          zip -qry WordHelper.ipa Payload
+          shasum -a 256 WordHelper.ipa
+          ls -lh WordHelper.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WordHelper-unsigned-ipa
+          path: build/WordHelper.ipa
+          if-no-files-found: error
+          retention-days: 30
