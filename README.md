@@ -16,6 +16,13 @@
   если не найдено — лемматизация через `NLTagger` (`.lemma`) и повторный
   поиск; если и это не дало результата — префиксные подсказки (до 20).
 
+Счётчики (методика): в TEI **64 670** статей и **148 308** цитат
+`<quote>` (все, включая повторы); в SQLite **64 593** строки (77 записей с
+одинаковыми леммой и частью речи слиты) и **135 469** уникальных переводов
+(12 839 — точные дубли строк, удалены). Сверка:
+`python3 tools/verify_dict.py` печатает оба числа и вердикт
+«сходится/расходится».
+
 ## Сборка локально (macOS + Xcode)
 
 Проверено на **Xcode 26.6, iOS SDK 26.5**.
@@ -102,6 +109,7 @@ WordHelper/            SwiftUI-исходники, Assets.xcassets
 Resources/dict.sqlite  собранный словарь (коммитится)
 Resources/FreeDict-eng-rus-COPYING.txt  полный текст CC BY-SA 4.0 из поставки
 tools/build_dict.py    TEI → SQLite
+tools/verify_dict.py   сверка счётчиков TEI ↔ SQLite
 WordHelper.xcodeproj   проект, схема WordHelper
 .github/workflows/build.yml  CI → unsigned .ipa
 ```

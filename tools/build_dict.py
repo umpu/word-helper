@@ -65,12 +65,14 @@ def download_tei(dest: str) -> None:
     print(f"extracted TEI to {dest}")
 
 
-def parse_entries(tei_path: str):
-    """Yield (headword, pos, [translations]) with translations deduplicated."""
-    ns = {"t": TEI_NS}
-    grouped: dict[tuple[str, str], list[str]] = {}
-    order: list[tuple[str, str]] = []
+def clean_translation(value: str) -> str:
+    """Whitespace-trimmed NFC text. Stress marks and case are preserved."""
+    return unicodedata.normalize("NFC", " ".join(value.split())).strip()
 
+
+def iter_entries(tei_path: str):
+    """Yield (headword, pos, [raw translations]) — one TEI entry at a time."""
+    ns = {"t": TEI_NS}
     context = ET.iterparse(tei_path, events=("end",))
     for _event, elem in context:
         if elem.tag != f"{{{TEI_NS}}}entry":
@@ -89,12 +91,25 @@ def parse_entries(tei_path: str):
             if cit.get("type") != "trans" or cit.get(XML_LANG) != "ru":
                 continue
             for quote in cit.findall("t:quote", ns):
-                value = (quote.text or "").strip()
+                value = clean_translation(quote.text or "")
                 if value:
                     translations.append(value)
 
         elem.clear()
+        yield headword, pos, translations
 
+
+def parse_entries(tei_path: str):
+    """Yield (headword, pos, [unique translations]) grouped by headword+pos.
+
+    Translations are deduplicated by their exact string (after NFC + whitespace
+    normalization). Stress marks are significant, so forms that differ only in
+    stress position are kept separately.
+    """
+    grouped: dict[tuple[str, str], list[str]] = {}
+    order: list[tuple[str, str]] = []
+
+    for headword, pos, translations in iter_entries(tei_path):
         if not translations:
             continue
 
@@ -103,12 +118,11 @@ def parse_entries(tei_path: str):
         if bucket is None:
             bucket = grouped[key] = []
             order.append(key)
-        seen = {norm_headword(t) for t in bucket}
+        seen = set(bucket)
         for value in translations:
-            folded = norm_headword(value)
-            if folded not in seen:
+            if value not in seen:
                 bucket.append(value)
-                seen.add(folded)
+                seen.add(value)
 
     for key in order:
         yield key[0], key[1], grouped[key]
