@@ -50,14 +50,15 @@ xcodebuild -project WordHelper.xcodeproj -scheme WordHelper \
 ## Получить `.ipa` без Mac
 
 `.ipa` собирается в GitHub Actions (workflow `.github/workflows/build.yml`,
-раннер `macos-26`, Xcode 27) без подписи:
+раннер `xcode-27`, Xcode 27.2) без подписи:
 
 1. Открой вкладку **Actions** репозитория → workflow **build** → последний
    успешный запуск.
 2. Скачай артефакт **WordHelper-unsigned-ipa** (внутри `WordHelper.ipa`).
 
-Сборка на раннере и на локальной машине отличается версией Xcode; локально
-проверены Xcode 26.6 / SDK 26.5, CI — Xcode 27 / `macos-26`.
+Сборка на раннере и на локальной машине отличается версией Xcode: CI выбирает
+Xcode 27.2 (`/Applications/Xcode_27.2.app`, SDK iOS 27.2), локально проверено
+на Xcode 26.6 / SDK 26.5. Deployment target проекта — 18.0 в обоих случаях.
 
 ## Установка на iPhone бесплатным Apple ID (без Xcode 27)
 

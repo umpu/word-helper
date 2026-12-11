@@ -7,15 +7,26 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.2.app
+          version="$(xcodebuild -version | head -n1)"
+          echo "$version"
+          case "$version" in
+            "Xcode 27.2"*) ;;
+            *) echo "expected Xcode 27.2, got: $version" >&2; exit 1 ;;
+          esac
+
       - name: Show toolchain
         run: |
           xcodebuild -version
+          xcode-select -p
           xcrun --sdk iphoneos --show-sdk-version
           python3 --version
 
