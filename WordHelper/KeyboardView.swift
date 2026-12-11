@@ -1,10 +1,57 @@
 import SwiftUI
 
+/// Вью-хост для системного щелчка клавиатуры.
+///
+/// `UIDevice.playInputClick()` играет стандартный щелчок только если в окне
+/// есть видимая вью, которая конформинга `UIInputViewAudioFeedback` и отвечает
+/// `true` на `enableInputClicksWhenVisible` (по умолчанию — `false`).
+/// Щелчок сам уважает настройку «Звуки клавиатуры»: если она выключена,
+/// звука не будет, обходить её мы не пытаемся.
+final class InputClickResponder: UIView, UIInputViewAudioFeedback {
+    var enableInputClicksWhenVisible: Bool { true }
+}
+
+/// Невидимый по смыслу, но видимый для системы хост: лежит фоном клавиатуры.
+struct InputClickHost: UIViewRepresentable {
+    func makeUIView(context: Context) -> InputClickResponder {
+        let view = InputClickResponder()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: InputClickResponder, context: Context) {}
+}
+
+/// Один генератор на всё время жизни клавиатуры: создавать его на каждый тап
+/// дорого, а `prepare()` держит Taptic Engine в готовности.
+final class KeyFeedback {
+    private let selection = UISelectionFeedbackGenerator()
+
+    func prepare() {
+        selection.prepare()
+    }
+
+    func tap() {
+        selection.selectionChanged()
+        selection.prepare()
+    }
+}
+
 struct KeyboardView: View {
+    /// Нижний safe area контейнера (на iPhone 12 mini — 34 pt).
+    let bottomInset: CGFloat
     let onLetter: (String) -> Void
     let onSpace: () -> Void
     let onBackspace: () -> Void
     let onClear: () -> Void
+
+    /// Горизонтальные поля по краям: клавиши не заезжают в скругление экрана.
+    private let sideInset: CGFloat = 10
+    /// Запас поверх safe area снизу.
+    private let bottomExtra: CGFloat = 10
+
+    @State private var feedback = KeyFeedback()
 
     private let rows: [[String]] = [
         Array("qwertyuiop").map(String.init),
@@ -28,13 +75,23 @@ struct KeyboardView: View {
                 actionKey("×", width: 64, action: onClear)
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.bottom, 6)
+        .padding(.horizontal, sideInset)
+        .padding(.top, 8)
+        .padding(.bottom, max(bottomInset, 0) + bottomExtra)
+        .background(InputClickHost())
+        .onAppear { feedback.prepare() }
+    }
+
+    /// Один путь нажатия: звук + виброотклик + действие.
+    private func fire(_ action: () -> Void) {
+        UIDevice.current.playInputClick()
+        feedback.tap()
+        action()
     }
 
     private func letterKey(_ letter: String) -> some View {
         Button {
-            onLetter(letter)
+            fire { onLetter(letter) }
         } label: {
             Text(letter)
                 .font(.system(size: 24, weight: .medium, design: .rounded))
@@ -52,7 +109,9 @@ struct KeyboardView: View {
         width: CGFloat?,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            fire(action)
+        } label: {
             Text(title)
                 .font(.system(size: 20, weight: .medium, design: .rounded))
                 .frame(maxWidth: width == nil ? .infinity : nil)

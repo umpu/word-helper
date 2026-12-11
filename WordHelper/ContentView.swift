@@ -6,20 +6,24 @@ struct ContentView: View {
     @State private var result: SearchResult = .empty
 
     var body: some View {
-        VStack(spacing: 0) {
-            display
-            Divider().overlay(Color(white: 0.3))
-            results
-            KeyboardView(
-                onLetter: { append($0) },
-                onSpace: { append(" ") },
-                onBackspace: backspace,
-                onClear: clear
-            )
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                display
+                Divider().overlay(Color(white: 0.3))
+                results
+                KeyboardView(
+                    bottomInset: proxy.safeAreaInsets.bottom,
+                    onLetter: { append($0) },
+                    onSpace: { append(" ") },
+                    onBackspace: backspace,
+                    onClear: clear
+                )
+                .background(Color.black)
+            }
             .background(Color.black)
+            .ignoresSafeArea(edges: .bottom)
         }
-        .background(Color.black)
-        .ignoresSafeArea(edges: .bottom)
+        .background(Color.black.ignoresSafeArea())
     }
 
     private var display: some View {
