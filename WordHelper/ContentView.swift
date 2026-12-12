@@ -62,12 +62,12 @@ struct ContentView: View {
                     onBackspace: backspace,
                     onClear: clear
                 )
-                .background(Color.black)
+                .background(Color(.secondarySystemBackground))
             }
-            .background(Color.black)
+            .background(Color(.systemBackground))
             .ignoresSafeArea(edges: .bottom)
         }
-        .background(Color.black.ignoresSafeArea(edges: [.horizontal, .bottom]))
+        .background(Color(.systemBackground).ignoresSafeArea(edges: [.horizontal, .bottom]))
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 activateReplacing(reason: "scene active")
@@ -89,7 +89,7 @@ struct ContentView: View {
         return HStack(alignment: .firstTextBaseline) {
             Text(query.isEmpty ? "введи слово" : query)
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
-                .foregroundColor(query.isEmpty ? Color(white: 0.45) : .white)
+                .foregroundColor(query.isEmpty ? .secondary : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 // Стабильный якорь для UI-тестов. Вешается на сам `Text`, до
@@ -111,7 +111,7 @@ struct ContentView: View {
                 Button(action: clear) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 26))
-                        .foregroundColor(Color(white: 0.5))
+                        .foregroundColor(.secondary)
                 }
                 .buttonStyle(.plain)
             }
@@ -144,7 +144,7 @@ struct ContentView: View {
             Spacer()
             Text(text)
                 .font(.system(size: 20, design: .rounded))
-                .foregroundColor(Color(white: 0.5))
+                .foregroundColor(.secondary)
             Spacer()
         }
         // Занимает всё место над полем, иначе при смене результата поле и
@@ -156,7 +156,7 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("похожие слова")
                 .font(.system(size: 16, design: .rounded))
-                .foregroundColor(Color(white: 0.55))
+                .foregroundColor(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 4)
@@ -175,7 +175,7 @@ struct ContentView: View {
                                     } label: {
                                         Text(word.displayHeadword)
                                             .font(.system(size: 24, design: .rounded))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(.primary)
                                             .multilineTextAlignment(.leading)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .padding(.vertical, 4)
@@ -229,7 +229,7 @@ struct ContentView: View {
                                             entry: entry
                                         ))
                                             .font(.system(size: 24, weight: .regular, design: .rounded))
-                                            .foregroundColor(.white)
+                                            .foregroundColor(.primary)
                                             // Только для UI-теста нумерации:
                                             // подпись элемента — готовый
                                             // текст блока вместе с номером.
@@ -250,7 +250,7 @@ struct ContentView: View {
                                             // список растёт вверх от поля.
                                             Text(metaLabel(entry))
                                                 .font(.system(size: 14, design: .rounded))
-                                                .foregroundColor(Color(white: 0.5))
+                                                .foregroundColor(.secondary)
                                                 .fixedSize(horizontal: false, vertical: true)
                                                 .multilineTextAlignment(.leading)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -444,5 +444,4 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
-        .preferredColorScheme(.dark)
 }

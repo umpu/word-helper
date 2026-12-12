@@ -120,8 +120,8 @@ struct KeyboardView: View {
                 .font(.system(size: 24, weight: .medium, design: .rounded))
                 .frame(width: width)
                 .frame(height: 46)
-                .background(Color(white: 0.18))
-                .foregroundColor(.white)
+                .background(Color(.tertiarySystemFill))
+                .foregroundColor(.primary)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
@@ -141,8 +141,8 @@ struct KeyboardView: View {
                 .frame(maxWidth: width == nil ? .infinity : nil)
                 .frame(width: width)
                 .frame(height: 46)
-                .background(Color(white: 0.28))
-                .foregroundColor(.white)
+                .background(Color(.secondarySystemFill))
+                .foregroundColor(.primary)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
         }
         .buttonStyle(.plain)
