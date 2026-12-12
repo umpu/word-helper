@@ -61,6 +61,11 @@ xcodebuild -project WordHelper.xcodeproj -scheme WordHelper \
 Signing & Capabilities и запусти на устройстве. Словарь уже закоммичен
 (`Resources/dict.sqlite`), сеть при сборке не нужна.
 
+То же самое скриптом — `tools/install.sh` (сборка, подпись и установка на
+подключённый iPhone через devicectl). Лог устройства снимает
+`tools/collect-device-log.sh`; симуляторы после работы гасит
+`tools/stop-simulators.sh`. Подробности — в [docs/install.md](docs/install.md).
+
 ## Данные словаря
 
 [FreeDict English–Russian (eng-rus)](https://freedict.org/downloads/)

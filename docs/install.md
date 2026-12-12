@@ -74,3 +74,24 @@ cp -R build/WordHelper.xcarchive/Products/Applications/WordHelper.app build/Payl
 ```
 
 Либо скачай готовый артефакт `WordHelper-unsigned-ipa` из GitHub Actions.
+
+## Скрипты в `tools/`
+
+Установка на подключённый iPhone напрямую через Xcode/devicectl (без
+AltServer): соберёт, подпишет, поставит и запустит приложение.
+
+```sh
+tools/install.sh              # UDID из переменной UDID или автоопределение
+UDID=<udid> tools/install.sh  # явно указать устройство
+```
+
+Сбор системного лога устройства во время установки:
+
+```sh
+tools/collect-device-log.sh --dry-run   # только найти устройство
+tools/collect-device-log.sh             # собрать лог в build/device-logs
+```
+
+Если гоняешь приложение в симуляторах — после работы погаси их:
+`tools/stop-simulators.sh` (идемпотентно завершает WordHelper в booted
+симуляторах и гасит их, показывает load average до и после).
