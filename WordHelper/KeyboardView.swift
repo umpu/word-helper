@@ -1,27 +1,5 @@
+import AudioToolbox
 import SwiftUI
-
-/// Вью-хост для системного щелчка клавиатуры.
-///
-/// `UIDevice.playInputClick()` играет стандартный щелчок только если в окне
-/// есть видимая вью, которая конформинга `UIInputViewAudioFeedback` и отвечает
-/// `true` на `enableInputClicksWhenVisible` (по умолчанию — `false`).
-/// Щелчок сам уважает настройку «Звуки клавиатуры»: если она выключена,
-/// звука не будет, обходить её мы не пытаемся.
-final class InputClickResponder: UIView, UIInputViewAudioFeedback {
-    var enableInputClicksWhenVisible: Bool { true }
-}
-
-/// Невидимый по смыслу, но видимый для системы хост: лежит фоном клавиатуры.
-struct InputClickHost: UIViewRepresentable {
-    func makeUIView(context: Context) -> InputClickResponder {
-        let view = InputClickResponder()
-        view.backgroundColor = .clear
-        view.isUserInteractionEnabled = false
-        return view
-    }
-
-    func updateUIView(_ uiView: InputClickResponder, context: Context) {}
-}
 
 /// Один генератор на всё время жизни клавиатуры: создавать его на каждый тап
 /// дорого, а `prepare()` держит Taptic Engine в готовности.
@@ -33,6 +11,11 @@ final class KeyFeedback {
     }
 
     func tap() {
+        // Клик системной клавиатуры. ID 1104 не документирован Apple: это
+        // внутренний номер системного звука, он может измениться в любой
+        // версии iOS. Публичного API «не звучать в беззвучном режиме» для
+        // AudioServicesPlaySystemSound нет, поэтому звук звучит и там.
+        AudioServicesPlaySystemSound(1104)
         selection.selectionChanged()
         selection.prepare()
     }
@@ -78,13 +61,11 @@ struct KeyboardView: View {
         .padding(.horizontal, sideInset)
         .padding(.top, 8)
         .padding(.bottom, max(bottomInset, 0) + bottomExtra)
-        .background(InputClickHost())
         .onAppear { feedback.prepare() }
     }
 
     /// Один путь нажатия: звук + виброотклик + действие.
     private func fire(_ action: () -> Void) {
-        UIDevice.current.playInputClick()
         feedback.tap()
         action()
     }

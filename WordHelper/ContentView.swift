@@ -1,9 +1,16 @@
+import os
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = DictionaryStore()
     @State private var query = ""
     @State private var result: SearchResult = .empty
+    /// Текущее слово «выделено», как в системном поле: первое нажатие клавиши
+    /// заменяет его целиком. Включается при возврате в приложение.
+    @State private var isReplacing = false
+
+    private let logger = Logger(subsystem: "com.tahoe.wordhelper", category: "selection")
 
     init() {
         let store = DictionaryStore()
@@ -48,6 +55,16 @@ struct ContentView: View {
             .ignoresSafeArea(edges: .bottom)
         }
         .background(Color.black.ignoresSafeArea())
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                activateReplacing(reason: "scene active")
+            }
+        }
+        .onAppear {
+            if !query.isEmpty {
+                activateReplacing(reason: "first appear")
+            }
+        }
     }
 
     private var display: some View {
@@ -57,6 +74,12 @@ struct ContentView: View {
                 .foregroundColor(query.isEmpty ? Color(white: 0.45) : .white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                .padding(.horizontal, isReplacing && !query.isEmpty ? 6 : 0)
+                .padding(.vertical, isReplacing && !query.isEmpty ? 2 : 0)
+                .background(isReplacing && !query.isEmpty
+                            ? Color.accentColor.opacity(0.35)
+                            : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             Spacer(minLength: 8)
             if !query.isEmpty {
                 Button(action: clear) {
@@ -135,18 +158,15 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(entries) { entry in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(posLabel(entry.pos))
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                                .foregroundColor(Color(red: 0.45, green: 0.75, blue: 0.95))
                             Text(entry.translations.joined(separator: ", "))
                                 .font(.system(size: 24, weight: .regular, design: .rounded))
                                 .foregroundColor(.white)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if !entry.sense.isEmpty {
-                                Text(entry.sense)
+                            if !metaLabel(entry).isEmpty {
+                                Text(metaLabel(entry))
                                     .font(.system(size: 14, design: .rounded))
                                     .foregroundColor(Color(white: 0.5))
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .lineLimit(1)
                             }
                         }
                     }
@@ -187,13 +207,34 @@ struct ContentView: View {
         }
     }
 
+    /// Вторая строка блока: `часть речи · английская глосса`.
+    /// Пустые части не выводятся, поэтому строка не бывает пустой-заполнителем.
+    private func metaLabel(_ entry: Entry) -> String {
+        var parts: [String] = []
+        if !entry.pos.isEmpty {
+            parts.append(posLabel(entry.pos))
+        }
+        if !entry.sense.isEmpty {
+            parts.append(entry.sense)
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func append(_ text: String) {
+        if isReplacing {
+            query = ""
+            isReplacing = false
+        }
         guard query.count < 40 else { return }
         query += text
         result = store.search(query)
     }
 
     private func backspace() {
+        if isReplacing {
+            clear()
+            return
+        }
         guard !query.isEmpty else { return }
         query.removeLast()
         result = store.search(query)
@@ -201,7 +242,17 @@ struct ContentView: View {
 
     private func clear() {
         query = ""
+        isReplacing = false
         result = .empty
+    }
+
+    /// Помечает текущее слово «выделенным» для замены при возврате в приложение.
+    private func activateReplacing(reason: String) {
+        let replacing = !query.isEmpty
+        isReplacing = replacing
+        logger.log(
+            "activation reason=\(reason, privacy: .public) isReplacing=\(String(replacing), privacy: .public) wordLength=\(String(query.count), privacy: .public)"
+        )
     }
 }
 
