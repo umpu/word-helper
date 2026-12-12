@@ -213,4 +213,33 @@ final class WordHelperUITests: XCTestCase {
         XCTAssertFalse(waitForDisplay(app, text: "runx", timeout: 1), "word must not be appended")
         app.terminate()
     }
+
+    // MARK: - Alignment
+
+    /// Короткий перевод должен стоять у левого края и занимать ширину блока,
+    /// а не жмётся к центру экрана. «run» — контроль: широкий/многострочный
+    /// результат не должен пострадать от фикса.
+    func testShortResultIsLeftAligned() {
+        for word in ["x", "run"] {
+            let app = launch(nil)
+            sleep(1)
+            XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+            tapKeys(app, word)
+            XCTAssertTrue(waitForDisplay(app, text: word), "display must show '\(word)'")
+
+            let block = app.descendants(matching: .any)
+                .matching(identifier: "resultBlock_0")
+                .firstMatch
+            XCTAssertTrue(block.waitForExistence(timeout: 5),
+                          "\(word): resultBlock_0 not found")
+            let frame = block.frame
+            print("ALIGN \(word): x=\(Int(frame.minX))..\(Int(frame.maxX)) w=\(Int(frame.width))")
+            XCTAssertLessThanOrEqual(frame.minX, 40,
+                                     "\(word): block must start at the left edge")
+            XCTAssertGreaterThan(frame.width, 200,
+                                 "\(word): block must span the width, not shrink to the centre")
+            app.terminate()
+        }
+    }
 }

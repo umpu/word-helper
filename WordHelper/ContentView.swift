@@ -138,33 +138,35 @@ struct ContentView: View {
             // Короткий список прижат к низу (к полю), длинный — прокручивается.
             GeometryReader { geometry in
                 ScrollView {
-                    VStack(spacing: 0) {
-                        // Пустое место всегда сверху: короткий список прижат
-                        // к полю, длинный — прокручивается.
-                        Spacer(minLength: 0)
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(words, id: \.self) { word in
-                                Button {
-                                    query = word
-                                    result = store.search(word)
-                                } label: {
-                                    Text(word)
-                                        .font(.system(size: 24, design: .rounded))
-                                        .foregroundColor(.white)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(.vertical, 4)
+                        VStack(spacing: 0) {
+                            // Пустое место всегда сверху: короткий список прижат
+                            // к полю, длинный — прокручивается.
+                            Spacer(minLength: 0)
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(words, id: \.self) { word in
+                                    Button {
+                                        query = word
+                                        result = store.search(word)
+                                    } label: {
+                                        Text(word)
+                                            .font(.system(size: 24, design: .rounded))
+                                            .foregroundColor(.white)
+                                            .multilineTextAlignment(.leading)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(.vertical, 4)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(
-                        minHeight: geometry.size.height,
-                        alignment: .bottom
-                    )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(
+                            minHeight: geometry.size.height,
+                            alignment: .bottom
+                        )
                 }
             }
         }
@@ -195,25 +197,49 @@ struct ContentView: View {
                             // а остальные уходят вверх.
                             Spacer(minLength: 0)
                             VStack(alignment: .leading, spacing: 18) {
-                                ForEach(Array(entries.reversed())) { entry in
+                                ForEach(entries.indices.reversed(), id: \.self) { index in
+                                    let entry = entries[index]
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(uniqueTranslations(entry.translations).joined(separator: ", "))
                                             .font(.system(size: 24, weight: .regular, design: .rounded))
                                             .foregroundColor(.white)
+                                            // Прижимаем к левому краю блока, а не
+                                            // к центру: иначе короткий перевод
+                                            // визуально «висит» посреди экрана.
+                                            .multilineTextAlignment(.leading)
                                             .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
                                         if !metaLabel(entry).isEmpty {
                                             Text(metaLabel(entry))
                                                 .font(.system(size: 14, design: .rounded))
                                                 .foregroundColor(Color(white: 0.5))
                                                 .lineLimit(1)
+                                                .multilineTextAlignment(.leading)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
                                         }
+                                    }
+                                    // Блок занимает всю ширину и выравнивается
+                                    // по левому краю; так короткий и длинный
+                                    // результат имеют одинаковый отступ.
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background {
+                                        // Невидимый полноширинный маркер: UI-тест
+                                        // меряет кадр блока, а не текста, поэтому
+                                        // не зависит от длины перевода.
+                                        Color.clear
+                                            .frame(maxWidth: .infinity)
+                                            .accessibilityElement()
+                                            .accessibilityLabel("resultBlock_\(index)")
+                                            .accessibilityIdentifier("resultBlock_\(index)")
+                                            .allowsHitTesting(false)
                                     }
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(
                             minHeight: geometry.size.height,
                             alignment: .bottom
