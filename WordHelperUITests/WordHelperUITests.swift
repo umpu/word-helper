@@ -1,6 +1,20 @@
 import XCTest
 
 final class WordHelperUITests: XCTestCase {
+    /// Ошибка подготовки UI: продолжать тест бессмысленно. Раньше на этом
+    /// месте стоял force-unwrap, и раннер падал целиком
+    /// (`Fatal error: Unexpectedly found nil`), унося остальные тесты прогона.
+    private struct MissingElement: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// Таймаут ожиданий. На 3-CPU раннере, где пять симуляторов делят
+    /// процессор, один запрос к accessibility-дереву занимает секунды:
+    /// фиксированные 6 с истекали раньше, чем приходил ответ (в логе
+    /// падения `Find the ... StaticText` шёл по 10–40 с). Ждём состояние,
+    /// а не «успел за N секунд».
+    private let uiTimeout: TimeInterval = 60
+
     private func launch(_ word: String?) -> XCUIApplication {
         let app = XCUIApplication()
         if let word {
@@ -16,24 +30,90 @@ final class WordHelperUITests: XCTestCase {
         app.windows.firstMatch.frame.height
     }
 
-    /// Переводы, лежащие над полем ввода. Поле — это текст с точным значением
-    /// запроса; клавиши ниже него в этот диапазон не попадают.
-    private func inputField(_ app: XCUIApplication, word: String) -> XCUIElement {
-        let h = screenHeight(app)
-        let candidates = app.staticTexts.allElementsBoundByIndex.filter { e in
-            e.exists && e.label == word
-                && e.frame.minY > h * 0.60 && e.frame.minY < h * 0.78
-        }
-        XCTAssertFalse(candidates.isEmpty, "input field '\(word)' not found")
-        return candidates.max(by: { $0.frame.minY < $1.frame.minY })!
+    /// Поле ввода — единственный static text с идентификатором `inputDisplay`
+    /// (`ContentView.display`). Позицию и подпись больше не угадываем.
+    private func display(_ app: XCUIApplication) -> XCUIElement {
+        app.staticTexts["inputDisplay"]
     }
 
-    private func bottomBlock(_ app: XCUIApplication, above field: XCUIElement) -> XCUIElement {
-        let items = app.staticTexts.allElementsBoundByIndex.filter { e in
-            e.exists && e.frame.maxY <= field.frame.minY + 2 && e.frame.maxY > 0
+    /// Ждёт выполнения условия, не крутя busy-loop: `XCTWaiter` опрашивает
+    /// предикат раз в секунду и не зависит от числа кадров/анимаций.
+    private func wait(timeout: TimeInterval? = nil, _ condition: @escaping () -> Bool) -> Bool {
+        if condition() { return true }
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in condition() },
+            object: nil
+        )
+        return XCTWaiter().wait(for: [expectation], timeout: timeout ?? uiTimeout) == .completed
+    }
+
+    /// Приложение готово, когда оно в foreground, клавиатура нарисована и поле
+    /// ввода есть в дереве. Заменяет `sleep(1)`/`sleep(2)` после запуска.
+    private func waitForReady(_ app: XCUIApplication) {
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: uiTimeout),
+            "app must reach foreground"
+        )
+        XCTAssertTrue(
+            keyboardButton(app, "q").waitForExistence(timeout: uiTimeout),
+            "keyboard must appear"
+        )
+        XCTAssertTrue(
+            display(app).waitForExistence(timeout: uiTimeout),
+            "input display must appear"
+        )
+    }
+
+    /// Поле ввода, которое показывает ровно `word`.
+    private func field(_ app: XCUIApplication, expecting word: String) throws -> XCUIElement {
+        let element = display(app)
+        guard element.waitForExistence(timeout: uiTimeout) else {
+            throw MissingElement(description: "input display not found")
         }
-        XCTAssertFalse(items.isEmpty, "no translation block above input field")
-        return items.max(by: { $0.frame.maxY < $1.frame.maxY })!
+        // Подождать, пока поле покажет нужный текст: после нажатия клавиши
+        // SwiftUI успевает перерисоваться не мгновенно.
+        _ = wait { element.label == word }
+        guard element.label == word else {
+            throw MissingElement(
+                description: "input display shows '\(element.label)', expected '\(word)'"
+            )
+        }
+        return element
+    }
+
+    /// Ждёт, пока поле ввода покажет ровно `text` (display стоит над клавиатурой).
+    @discardableResult
+    private func waitForDisplay(
+        _ app: XCUIApplication,
+        text: String,
+        timeout: TimeInterval? = nil
+    ) -> Bool {
+        let element = display(app)
+        guard element.waitForExistence(timeout: timeout ?? uiTimeout) else { return false }
+        return wait(timeout: timeout) { element.label == text }
+    }
+
+    /// Последний (самый нижний) блок перевода над полем ввода, если он есть.
+    private func lastBlock(_ app: XCUIApplication, above field: XCUIElement) -> XCUIElement? {
+        app.staticTexts.allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.maxY <= field.frame.minY + 2 && $0.frame.maxY > 0 }
+            .max { $0.frame.maxY < $1.frame.maxY }
+    }
+
+    private func bottomBlock(_ app: XCUIApplication, above field: XCUIElement) throws -> XCUIElement {
+        guard let block = lastBlock(app, above: field) else {
+            throw MissingElement(description: "no translation block above input field")
+        }
+        return block
+    }
+
+    /// Видимые подписи блоков между верхом экрана и полем — для проверки,
+    /// что свайп действительно сдвинул список.
+    private func visibleLabels(_ app: XCUIApplication, above field: XCUIElement) -> [String] {
+        app.staticTexts.allElementsBoundByIndex
+            .filter { $0.exists && $0.frame.minY > 0 && $0.frame.maxY < field.frame.minY }
+            .map { "\($0.label)@\(Int($0.frame.minY))" }
+            .sorted()
     }
 
     // MARK: - Keyboard input helpers
@@ -43,35 +123,22 @@ final class WordHelperUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
-    private func tapKeys(_ app: XCUIApplication, _ text: String) {
+    private func tapKeys(_ app: XCUIApplication, _ text: String) throws {
         for character in text {
             let key = keyboardButton(app, String(character))
-            XCTAssertTrue(key.waitForExistence(timeout: 5), "key '\(character)' not found")
+            guard key.waitForExistence(timeout: uiTimeout) else {
+                throw MissingElement(description: "key '\(character)' not found")
+            }
             key.tap()
         }
     }
 
-    /// Ждёт, пока поле ввода покажет ровно `text` (display стоит над клавиатурой).
-    @discardableResult
-    private func waitForDisplay(_ app: XCUIApplication, text: String, timeout: TimeInterval = 6) -> Bool {
-        let h = screenHeight(app)
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            let found = app.staticTexts.allElementsBoundByIndex.contains {
-                $0.exists && $0.label == text && $0.frame.minY > h * 0.5
-            }
-            if found { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        } while Date() < deadline
-        return false
-    }
-
-    func testShortWordPinnedToField() {
+    func testShortWordPinnedToField() throws {
         for word in ["a", "f"] {
             let app = launch(word)
-            sleep(1)
-            let field = inputField(app, word: word)
-            let block = bottomBlock(app, above: field)
+            waitForReady(app)
+            let field = try field(app, expecting: word)
+            let block = try bottomBlock(app, above: field)
             let gap = field.frame.minY - block.frame.maxY
             print("CASE \(word): blockY=\(Int(block.frame.minY))..\(Int(block.frame.maxY)) fieldY=\(Int(field.frame.minY)) gap=\(Int(gap)) screen=\(Int(screenHeight(app)))")
             XCTAssertGreaterThanOrEqual(gap, 0)
@@ -82,50 +149,62 @@ final class WordHelperUITests: XCTestCase {
 
     func testManyBlocksStayPinnedAndScroll() throws {
         let app = launch("run")
-        sleep(2)
-        let field = inputField(app, word: "run")
-        let block = bottomBlock(app, above: field)
+        waitForReady(app)
+        let field = try field(app, expecting: "run")
+        let block = try bottomBlock(app, above: field)
         let gap = field.frame.minY - block.frame.maxY
         print("CASE run: blockY=\(Int(block.frame.minY))..\(Int(block.frame.maxY)) fieldY=\(Int(field.frame.minY)) gap=\(Int(gap))")
         XCTAssertGreaterThanOrEqual(gap, 0)
         XCTAssertLessThan(gap, 45)
 
         let scroll = app.scrollViews.firstMatch
-        XCTAssertTrue(scroll.exists)
-        // Честная проверка «есть ли что скроллить»: если весь контент
-        // помещается над полем (пустое место сверху — Spacer прижимает блоки
-        // к низу), верхний блок стоит ниже верхней кромки ScrollView, и
-        // swipeDown физически ничего не сдвинет. На SE/16 Pro Max так и есть.
+        XCTAssertTrue(scroll.waitForExistence(timeout: uiTimeout))
+        // Прокручивать нечего, если контент помещается над полем: Spacer
+        // прижимает блоки к низу, верхний блок стоит ниже верхней кромки
+        // ScrollView, и swipeDown физически ничего не сдвинет. Проверяем факт
+        // (frame элементов против frame ScrollView), а не имя устройства:
+        // на SE и 16 Pro Max прокрутки нет, на 12 mini — есть.
         let scrollFrame = scroll.frame
-        let inScroll = app.staticTexts.allElementsBoundByIndex.filter {
-            $0.exists && $0.frame.maxY > scrollFrame.minY && $0.frame.minY < scrollFrame.maxY
-        }
-        let contentTop = inScroll.map { $0.frame.minY }.min() ?? scrollFrame.minY
-        let hasContentAbove = contentTop <= scrollFrame.minY + 2
+        let contentTops = app.staticTexts.allElementsBoundByIndex
+            .filter {
+                $0.exists
+                    && $0.frame.maxY > scrollFrame.minY
+                    && $0.frame.minY < scrollFrame.maxY
+            }
+            .map(\.frame.minY)
+        let contentTop = contentTops.min() ?? scrollFrame.minY
+        print("SCROLL frame=\(Int(scrollFrame.minY))..\(Int(scrollFrame.maxY)) contentTop=\(Int(contentTop)) blocks=\(contentTops.count)")
         try XCTSkipIf(
-            !hasContentAbove,
+            contentTop > scrollFrame.minY + 2,
             "нечего скроллить: все блоки помещаются над полем на этом размере экрана"
         )
+
         // Нижний (самый свежий) блок до прокрутки — по нему проверяем, что
         // после возврата к низу на месте остаётся он же.
         let pinnedLabel = block.label
-        let before = app.staticTexts.allElementsBoundByIndex
-            .filter { $0.exists && $0.frame.minY > 0 && $0.frame.maxY < field.frame.minY }
-            .map { "\($0.label)@\(Int($0.frame.minY))" }
-            .sorted()
+        let before = visibleLabels(app, above: field)
         // Список прижат к низу, поэтому «старые» блоки открываются свайпом вниз.
         scroll.swipeDown()
-        sleep(1)
-        let after = app.staticTexts.allElementsBoundByIndex
-            .filter { $0.exists && $0.frame.minY > 0 && $0.frame.maxY < field.frame.minY }
-            .map { "\($0.label)@\(Int($0.frame.minY))" }
-            .sorted()
+        XCTAssertTrue(
+            wait { self.visibleLabels(app, above: field) != before },
+            "swipeDown must scroll the results upward"
+        )
+        let after = visibleLabels(app, above: field)
         print("SCROLL before=\(before.count) after=\(after.count) changed=\(before != after)")
         XCTAssertNotEqual(before, after, "swipeDown must scroll the results upward")
 
         for _ in 0..<10 { scroll.swipeUp() }
-        sleep(1)
-        let blockAfter = bottomBlock(app, above: field)
+        // Возврат к низу — это зазор у поля и тот же самый нижний блок.
+        XCTAssertTrue(
+            wait {
+                guard let last = self.lastBlock(app, above: field) else { return false }
+                let gap = field.frame.minY - last.frame.maxY
+                return last.label == pinnedLabel && gap >= 0 && gap < 45
+            },
+            "scrolled list must return to the pinned bottom"
+        )
+
+        let blockAfter = try bottomBlock(app, above: field)
         let gapAfter = field.frame.minY - blockAfter.frame.maxY
         print("CASE run after return: gap=\(Int(gapAfter)) pinned='\(pinnedLabel)' after='\(blockAfter.label)'")
         // Прижатие к низу — это зазор у поля и тот же самый нижний блок,
@@ -136,11 +215,11 @@ final class WordHelperUITests: XCTestCase {
         app.terminate()
     }
 
-    func testLongWordDoesNotOverflowHorizontally() {
+    func testLongWordDoesNotOverflowHorizontally() throws {
         let word = String(repeating: "a", count: 60)
         let app = launch(word)
-        sleep(1)
-        let field = inputField(app, word: word)
+        waitForReady(app)
+        let field = try field(app, expecting: word)
         let window = app.windows.firstMatch.frame
         print("CASE long60: fieldX=\(Int(field.frame.minX))..\(Int(field.frame.maxX)) windowX=0..\(Int(window.maxX)) fieldH=\(Int(field.frame.height))")
         XCTAssertGreaterThanOrEqual(field.frame.minX, 0)
@@ -149,19 +228,19 @@ final class WordHelperUITests: XCTestCase {
         app.terminate()
     }
 
-    func testNoResultsAndEmptyKeepFieldInPlace() {
+    func testNoResultsAndEmptyKeepFieldInPlace() throws {
         let empty = launch(nil)
-        sleep(1)
-        let emptyField = inputField(empty, word: "введи слово")
+        waitForReady(empty)
+        let emptyField = try field(empty, expecting: "введи слово")
+        XCTAssertTrue(empty.staticTexts["нет совпадений"].waitForExistence(timeout: uiTimeout))
         let emptyY = emptyField.frame.minY
-        XCTAssertTrue(empty.staticTexts["нет совпадений"].exists)
         empty.terminate()
 
         let noResults = launch("zzzzzzzz")
-        sleep(1)
-        let noResultsField = inputField(noResults, word: "zzzzzzzz")
+        waitForReady(noResults)
+        let noResultsField = try field(noResults, expecting: "zzzzzzzz")
+        XCTAssertTrue(noResults.staticTexts["нет совпадений"].waitForExistence(timeout: uiTimeout))
         let noResultsY = noResultsField.frame.minY
-        XCTAssertTrue(noResults.staticTexts["нет совпадений"].exists)
         print("CASE empty/no-results: emptyFieldY=\(Int(emptyY)) noResultsFieldY=\(Int(noResultsY)) delta=\(Int(noResultsY - emptyY))")
         XCTAssertEqual(emptyY, noResultsY, accuracy: 2, "input field must not jump")
         noResults.terminate()
@@ -170,29 +249,29 @@ final class WordHelperUITests: XCTestCase {
     // MARK: - Keyboard-driven behaviour
 
     /// (a) Ввод «run» через собственную клавиатуру → появляется ≥ 1 блок.
-    func testTypingRunFromKeyboardShowsBlocks() {
+    func testTypingRunFromKeyboardShowsBlocks() throws {
         let app = launch(nil)
-        sleep(1)
+        waitForReady(app)
         XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
 
-        tapKeys(app, "run")
+        try tapKeys(app, "run")
         XCTAssertTrue(waitForDisplay(app, text: "run"), "display must show 'run'")
 
         let header = app.staticTexts
             .matching(NSPredicate(format: "label BEGINSWITH %@", "переводов:"))
             .firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: 3), "expected ≥ 1 translation block for 'run'")
+        XCTAssertTrue(header.waitForExistence(timeout: uiTimeout), "expected ≥ 1 translation block for 'run'")
         XCTAssertFalse(app.staticTexts["нет совпадений"].exists)
         app.terminate()
     }
 
     /// (d) ⌫ стирает по одной букве, × очищает всё.
-    func testBackspaceDeletesOneLetterAndClearEmpties() {
+    func testBackspaceDeletesOneLetterAndClearEmpties() throws {
         let app = launch(nil)
-        sleep(1)
+        waitForReady(app)
         XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
 
-        tapKeys(app, "run")
+        try tapKeys(app, "run")
         XCTAssertTrue(waitForDisplay(app, text: "run"))
 
         keyboardButton(app, "⌫").tap()
@@ -207,24 +286,39 @@ final class WordHelperUITests: XCTestCase {
     }
 
     /// (e) Возврат из фона выделяет слово: первая буква заменяет его, а не дописывает.
-    func testReturnFromBackgroundReplacesWord() {
+    func testReturnFromBackgroundReplacesWord() throws {
         let app = launch(nil)
-        sleep(1)
+        waitForReady(app)
         XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
 
-        tapKeys(app, "run")
+        try tapKeys(app, "run")
         XCTAssertTrue(waitForDisplay(app, text: "run"))
 
+        // Явно доводим сценарий до конца: сначала ждём, что приложение ушло
+        // в фон, только потом активируем. Раньше `.press(.home)` и `activate()`
+        // шли подряд с `sleep(1)`, и на медленном раннере активация приходилась
+        // на ещё не завершённый уход в фон.
         XCUIDevice.shared.press(.home)
-        sleep(1)
+        XCTAssertTrue(
+            wait { app.state == .runningBackground || app.state == .runningBackgroundSuspended },
+            "app must reach background before being activated again"
+        )
         app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: uiTimeout),
+            "app must return to foreground"
+        )
         XCTAssertTrue(waitForDisplay(app, text: "run"), "word stays selected after returning from background")
-        sleep(1) // scenePhase .active → слово помечается выделенным
+        // scenePhase .active помечает слово выделенным; ждём сам флаг, а не
+        // фиксированную секунду.
+        XCTAssertTrue(
+            wait { self.display(app).value as? String == "selected" },
+            "word must be marked selected after returning from background"
+        )
 
-        tapKeys(app, "x")
+        try tapKeys(app, "x")
         XCTAssertTrue(waitForDisplay(app, text: "x"), "first key replaces the selected word, not appends")
-        XCTAssertFalse(waitForDisplay(app, text: "runx", timeout: 1), "word must not be appended")
+        XCTAssertFalse(waitForDisplay(app, text: "runx", timeout: 2), "word must not be appended")
         app.terminate()
     }
 
@@ -233,22 +327,22 @@ final class WordHelperUITests: XCTestCase {
     /// Короткий перевод должен стоять у левого края и занимать ширину блока,
     /// а не жмётся к центру экрана. «run» — контроль: широкий/многострочный
     /// результат не должен пострадать от фикса.
-    func testShortResultIsLeftAligned() {
+    func testShortResultIsLeftAligned() throws {
         for word in ["x", "run"] {
             // «x» вводим клавишей (это про ввод), «run» — seed-аргументом:
             // он нужен только как широкий контроль, набор не проверяем.
             let app = launch(word == "run" ? "run" : nil)
+            waitForReady(app)
             if word != "run" {
-                sleep(1)
                 XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
-                tapKeys(app, word)
+                try tapKeys(app, word)
             }
             XCTAssertTrue(waitForDisplay(app, text: word), "display must show '\(word)'")
 
             let block = app.descendants(matching: .any)
                 .matching(identifier: "resultBlock_0")
                 .firstMatch
-            XCTAssertTrue(block.waitForExistence(timeout: 5),
+            XCTAssertTrue(block.waitForExistence(timeout: uiTimeout),
                           "\(word): resultBlock_0 not found")
             let frame = block.frame
             print("ALIGN \(word): x=\(Int(frame.minX))..\(Int(frame.maxX)) w=\(Int(frame.width))")

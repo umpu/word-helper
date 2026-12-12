@@ -84,6 +84,13 @@ struct ContentView: View {
                             ? Color.accentColor.opacity(0.35)
                             : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
+                // Стабильный якорь для UI-тестов: без него тест искал поле по
+                // «подписи ≈ запрос» и полосе Y, а на iPhone SE поле стоит на
+                // границе полосы (0.60 высоты экрана) — отсюда ложные падения.
+                .accessibilityIdentifier("inputDisplay")
+                // Видно снаружи, выделено ли слово: тест возврата из фона
+                // ждёт именно этого состояния, а не fixed sleep.
+                .accessibilityValue(isReplacing && !query.isEmpty ? "selected" : "")
             Spacer(minLength: 8)
             if !query.isEmpty {
                 Button(action: clear) {
