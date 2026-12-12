@@ -30,20 +30,21 @@ struct KeyboardView: View {
     let onBackspace: () -> Void
     let onClear: () -> Void
 
-    /// Зазор между клавишами. Не меняется: 5 pt по горизонтали.
-    private let spacing: CGFloat = 5
+    /// Межклавишный зазор. Одно значение на всё: горизонталь (`HStack`),
+    /// вертикаль (`VStack`) и серая полоса над верхним рядом. 5 pt.
+    private let keySpacing: CGFloat = 5
     /// Запас поверх safe area снизу.
     private let bottomExtra: CGFloat = 10
 
     /// Три нижних ряда стоят на общей 9-колоночной сетке. Ширина одной
-    /// колонки: `cw = (W − spacing·8) / 9`. Клавиша в одну колонку занимает
-    /// `cw`, в k колонок — `k·cw + (k−1)·spacing`.
+    /// колонки: `cw = (W − keySpacing·8) / 9`. Клавиша в одну колонку занимает
+    /// `cw`, в k колонок — `k·cw + (k−1)·keySpacing`.
     private let columnCount: CGFloat = 9
     private var columnWidth: CGFloat {
-        (width - spacing * (columnCount - 1)) / columnCount
+        (width - keySpacing * (columnCount - 1)) / columnCount
     }
     private func groupWidth(columns: CGFloat) -> CGFloat {
-        columns * columnWidth + (columns - 1) * spacing
+        columns * columnWidth + (columns - 1) * keySpacing
     }
 
     @State private var feedback = KeyFeedback()
@@ -64,16 +65,17 @@ struct KeyboardView: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: keySpacing) {
             // Верхний ряд — 10 клавиш на всю ширину (на одну колонку плотнее).
-            letterRow(rows[0], keyWidth: (width - spacing * 9) / 10)
+            letterRow(rows[0], keyWidth: (width - keySpacing * 9) / 10)
             // Ряд 2 — 9 клавиш по одной колонке, колонки 1–9.
             letterRow(rows[1], keyWidth: columnWidth)
             // Ряд 3 — 7 клавиш по одной колонке, начиная с колонки 2.
-            letterRow(rows[2], keyWidth: columnWidth, inset: columnWidth + spacing)
+            letterRow(rows[2], keyWidth: columnWidth, inset: columnWidth + keySpacing)
             actionRow
         }
-        .padding(.top, 8)
+        // Полоса над верхним рядом = межклавишный зазор, без отдельной константы.
+        .padding(.top, keySpacing)
         .padding(.bottom, max(bottomInset, 0) + bottomExtra)
         .frame(width: width)
         .background(
@@ -95,7 +97,7 @@ struct KeyboardView: View {
     /// Ряд букв с заданной шириной клавиши. `inset` — одинаковое поле слева и
     /// справа (для ряда `z…m` оно равно одной колонке плюс зазор).
     private func letterRow(_ letters: [String], keyWidth: CGFloat, inset: CGFloat = 0) -> some View {
-        HStack(spacing: spacing) {
+        HStack(spacing: keySpacing) {
             ForEach(letters, id: \.self) { letter in
                 letterKey(letter, width: keyWidth)
             }
@@ -106,7 +108,7 @@ struct KeyboardView: View {
     /// Нижняя служебная строка на той же 9-колоночной сетке:
     /// `⌫` — 2 колонки, пробел — 5 колонок, `×` — 2 колонки (2+5+2 = 9).
     private var actionRow: some View {
-        HStack(spacing: spacing) {
+        HStack(spacing: keySpacing) {
             actionKey("⌫", width: groupWidth(columns: 2), sound: 1155, action: onBackspace)
             actionKey("пробел", width: groupWidth(columns: 5), action: onSpace)
             actionKey("×", width: groupWidth(columns: 2), sound: 1155, action: onClear)
@@ -118,7 +120,7 @@ struct KeyboardView: View {
     /// числами: `z.left == s.left`, `m.right == k.right`, ширины `⌫`/`×`/пробела.
     private func logGrid() {
         let cw = columnWidth
-        let g = spacing
+        let g = keySpacing
         func left(_ column: CGFloat) -> CGFloat { column * (cw + g) }
         func right(_ column: CGFloat, span: CGFloat) -> CGFloat { left(column) + span * cw + (span - 1) * g }
 
@@ -131,11 +133,16 @@ struct KeyboardView: View {
         let del = (left: left(0), right: right(0, span: 2))
         let space = (left: left(2), right: right(2, span: 5))
         let clear = (left: left(7), right: right(7, span: 2))
+        let topKeyWidth = (width - keySpacing * 9) / 10
+        let q = (left: CGFloat(0), right: topKeyWidth)
+        let p = (left: width - topKeyWidth, right: width)
 
         func pt(_ value: CGFloat) -> String { String(format: "%.2f", value) }
         print("""
-        [KeyboardView] W=\(pt(width)) cw=\(pt(cw)) spacing=\(pt(g))
+        [KeyboardView] W=\(pt(width)) cw=\(pt(cw)) keySpacing=\(pt(g)) topGap=\(pt(g))
           key   left     right    width
+          q     \(pt(q.left))   \(pt(q.right))   \(pt(q.right - q.left))
+          p     \(pt(p.left))  \(pt(p.right))  \(pt(p.right - p.left))
           a     \(pt(a.left))   \(pt(a.right))   \(pt(a.right - a.left))
           s     \(pt(s.left))   \(pt(s.right))   \(pt(s.right - s.left))
           z     \(pt(z.left))   \(pt(z.right))   \(pt(z.right - z.left))
