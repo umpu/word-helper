@@ -1,28 +1,23 @@
 Third-party data
 ================
 
-This app bundles a modified version of the dictionary data of:
+This app bundles a modified version of the WikDict English-Russian
+dictionary data:
 
-  FreeDict English-Russian (eng-rus), version 2026.12.07
-  https://freedict.org/downloads/
-  https://download.freedict.org/dictionaries/eng-rus/2026.12.07/
+  WikDict EN→RU, release 2_2026-11 (2026-11-25)
+  https://download.wikdict.com/dictionaries/sqlite/2_2026-11/en-ru.sqlite3
+  https://www.wikdict.com/
 
-Copyright and license, verbatim from the TEI header of the supplied
-eng-rus.tei file:
-
-  Copyright (C) 2002-2026 Wiktionary contributors
-  Copyright (C) 2014-2026 Karl Bartel (WikDict)
-  Licensed under the Creative Commons Attribution-ShareAlike 4.0
-  International license
+  Data from Wiktionary (https://en.wiktionary.org/) via DBnary, distributed
+  by WikDict by Karl Bartel under the Creative Commons
+  Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
   <https://creativecommons.org/licenses/by-sa/4.0/legalcode>
 
-  Base data from Wiktionary.org via DBnary.
-  Automatic creation of this bilingual dictionary by WikDict.
-  http://www.wikdict.com/
-
-The complete license text as shipped with the dictionary is in
-Resources/FreeDict-eng-rus-COPYING.txt. The same file begins with the
-following words (verbatim from the supply):
+Attribution: Wiktionary contributors, via DBnary and WikDict (Karl Bartel).
+The complete CC BY-SA 4.0 license text is in
+Resources/FreeDict-eng-rus-COPYING.txt (the same license the previous
+FreeDict build used; the file name is kept for continuity). The license
+text begins with the following words (verbatim):
 
   CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
   LEGAL SERVICES. DISTRIBUTION OF THIS LICENSE DOES NOT CREATE AN
@@ -35,13 +30,16 @@ Changes made by this project
 ----------------------------
 
 The dictionary data was transformed into a SQLite database by
-tools/build_dict.py, so the bundled data is a modified (derived) version
-of the original, not a verbatim copy. Changes:
+tools/build_dict_wikdict.py, so the bundled data is a modified (derived)
+version of the original, not a verbatim copy. Changes:
 
-  - the TEI XML was parsed and reduced to headword, part of speech and the
-    Russian translations (definitions and pronunciations were dropped);
-  - entries with the same headword and part of speech were merged;
-  - duplicate translations for the same entry were removed;
+  - only the translation table of en-ru.sqlite3 is used (translations plus
+    the English sense gloss and part of speech; IPA and inflections from the
+    separate language database are not included);
+  - wiki markup in Russian translations ([[target|display]] / [[word]]) is
+    stripped to the display form;
+  - entries sharing the same headword, part of speech and sense are merged;
+  - duplicate translation strings are removed;
   - a folded, lowercased lookup key was added.
 
 The resulting database (Resources/dict.sqlite) is a derivative of the

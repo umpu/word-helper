@@ -10,3 +10,4 @@ __pycache__/
 Resources/eng-rus.tei
 Resources/*.tar.xz
 Resources/*.part.gz
+Resources/en-ru.sqlite3

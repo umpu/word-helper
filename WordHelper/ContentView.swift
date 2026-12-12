@@ -142,6 +142,12 @@ struct ContentView: View {
                                 .font(.system(size: 24, weight: .regular, design: .rounded))
                                 .foregroundColor(.white)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if !entry.sense.isEmpty {
+                                Text(entry.sense)
+                                    .font(.system(size: 14, design: .rounded))
+                                    .foregroundColor(Color(white: 0.5))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                 }
@@ -154,21 +160,28 @@ struct ContentView: View {
 
     private func posLabel(_ pos: String) -> String {
         switch pos {
-        case "n": return "сущ."
-        case "v": return "глаг."
-        case "adj": return "прил."
-        case "adv": return "нареч."
-        case "pn": return "имя собств."
-        case "phraseologicalUnit": return "фраза"
-        case "interjection": return "межд."
-        case "preposition": return "предлог"
-        case "conjunction": return "союз"
-        case "pronoun": return "мест."
-        case "numeral": return "числ."
-        case "prefix": return "приставка"
-        case "suffix": return "суффикс"
-        case "particle": return "частица"
-        case "proverb": return "пословица"
+        // WikDict POS names.
+        case "Noun", "n": return "сущ."
+        case "Verb", "v": return "глаг."
+        case "Adjective", "adj": return "прил."
+        case "Adverb", "adv": return "нареч."
+        case "Proper_noun", "pn": return "имя собств."
+        case "Phrase", "Prepositional_phrase", "phraseologicalUnit": return "фраза"
+        case "Interjection", "interjection": return "межд."
+        case "Preposition", "preposition": return "предлог"
+        case "Conjunction", "conjunction": return "союз"
+        case "Pronoun", "pronoun": return "мест."
+        case "Numeral", "numeral": return "числ."
+        case "Number": return "число"
+        case "Prefix", "prefix": return "приставка"
+        case "Suffix", "suffix": return "суффикс"
+        case "Particle", "particle": return "частица"
+        case "Proverb", "proverb": return "пословица"
+        case "Article": return "артикль"
+        case "Determiner": return "опред."
+        case "Postposition": return "послелог"
+        case "Interfix": return "интерфикс"
+        case "Symbol": return "символ"
         case "": return "—"
         default: return pos
         }

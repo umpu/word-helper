@@ -6,6 +6,7 @@ struct Entry: Identifiable {
     let id: String
     let headword: String
     let pos: String
+    let sense: String
     let translations: [String]
 }
 
@@ -18,8 +19,8 @@ enum SearchResult {
 final class DictionaryStore: ObservableObject {
     private var db: OpaquePointer?
     private let exactSQL =
-        "SELECT headword, pos, translations_json FROM entries " +
-        "WHERE headword_normalized = ? ORDER BY pos"
+        "SELECT id, headword, pos, translations_json, sense FROM entries " +
+        "WHERE headword_normalized = ? ORDER BY pos, sense"
     private let prefixSQL =
         "SELECT headword, headword_normalized FROM entries " +
         "WHERE headword_normalized >= ? AND headword_normalized < ? " +
@@ -98,16 +99,19 @@ final class DictionaryStore: ObservableObject {
 
         var result: [Entry] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            let headword = text(statement, 0)
-            let pos = text(statement, 1)
-            let json = text(statement, 2)
+            let rowID = Int(sqlite3_column_int64(statement, 0))
+            let headword = text(statement, 1)
+            let pos = text(statement, 2)
+            let json = text(statement, 3)
+            let sense = text(statement, 4)
             let translations =
                 (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
             result.append(
                 Entry(
-                    id: "\(headword)|\(pos)",
+                    id: String(rowID),
                     headword: headword,
                     pos: pos,
+                    sense: sense,
                     translations: translations
                 )
             )

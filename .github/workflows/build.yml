@@ -30,11 +30,17 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           python3 --version
 
-      - name: Build dictionary (TEI -> SQLite)
-        run: python3 tools/build_dict.py --out Resources/dict.sqlite
+      - name: Build dictionary (WikDict en-ru -> SQLite)
+        run: |
+          python3 tools/build_dict_wikdict.py \
+            --src Resources/en-ru.sqlite3 \
+            --out Resources/dict.sqlite
 
       - name: Verify dictionary counters
-        run: python3 tools/verify_dict.py --tei Resources/eng-rus.tei --db Resources/dict.sqlite
+        run: |
+          python3 tools/verify_dict.py \
+            --src Resources/en-ru.sqlite3 \
+            --db Resources/dict.sqlite
 
       - name: Archive without signing
         run: |
