@@ -77,8 +77,13 @@ cp -R build/WordHelper.xcarchive/Products/Applications/WordHelper.app build/Payl
 
 ## Скрипты в `tools/`
 
-Установка на подключённый iPhone напрямую через Xcode/devicectl (без
-AltServer): соберёт, подпишет, поставит и запустит приложение.
+Установка на iPhone напрямую через Xcode/devicectl (без AltServer): соберёт,
+подпишет, поставит и запустит приложение. Работает и по кабелю, и **по Wi-Fi
+без кабеля** — скрипт сам поднимает туннель к устройству (явный вызов
+`devicectl device info details`) и печатает транспорт (`USB` или `Wi-Fi`).
+Если установка падает с `NWError 54` — туннель не успел/отвалился: запусти
+скрипт ещё раз, убедившись, что iPhone разблокирован и в той же Wi-Fi-сети,
+что и Mac.
 
 ```sh
 tools/install.sh              # UDID из переменной UDID или автоопределение

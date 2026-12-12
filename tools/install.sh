@@ -1,9 +1,14 @@
 #!/bin/bash
 # install.sh — собирает, подписывает, ставит и запускает WordHelper
-# на подключённом iPhone напрямую через Xcode/devicectl (без AltServer).
+# на iPhone напрямую через Xcode/devicectl (без AltServer).
 #
 # Требуется: Xcode с добавленным Apple ID (Settings → Accounts), доверенный iPhone,
 # смонтированный developer disk image (Xcode делает это сам).
+#
+# Работает и по кабелю, и по Wi-Fi (без кабеля). Перед сборкой скрипт сам
+# поднимает туннель к устройству и печатает транспорт (USB / Wi-Fi).
+# Известная ошибка прошлых версий: devicectl install падал с "NWError 54",
+# если туннель не был поднят заранее — теперь это делается явно.
 #
 # Использование:
 #   tools/install.sh                # UDID из переменной UDID или автоопределение
@@ -63,7 +68,7 @@ if rows:
 PY
 )" || true
 
-  [ -n "$UDID" ] || die "Подключённый iPhone не найден. Подключите кабель, разблокируйте телефон и доверьте компьютеру, либо задайте UDID=<udid>."
+  [ -n "$UDID" ] || die "iPhone не найден. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру, либо задайте UDID=<udid>."
   ok "Устройство определено автоматически: $UDID"
 else
   log "Использую UDID: $UDID"
@@ -89,13 +94,69 @@ for dev in data.get("result", {}).get("devices", []):
         sys.exit(0)
 sys.exit(1)
 PY
-)" || die "iPhone с UDID $UDID не найден. Подключите кабель, разблокируйте телефон и доверьте компьютеру."
+)" || die "iPhone с UDID $UDID не найден. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру."
 ok "Устройство найдено: $DEV_INFO"
 
-case "$DEV_INFO" in
-  *"boot=booted"*) ;;
-  *) die "Телефон не в состоянии booted (заблокирован/выключен). Разблокируйте его и повторите." ;;
-esac
+# bootState в `list devices` часто nil до первого подключения (туннеля),
+# поэтому состояние booted проверяем ниже — по данным `device info details`.
+
+# --- 1b. Подъём туннеля (явно, до сборки/установки) ------------------------
+# devicectl install падает с "NWError 54", если туннель к устройству ещё не
+# поднят. Явный вызов `device info details` заставляет devicectl установить
+# туннель (по Wi-Fi — localNetwork, по кабелю — wired) и включает DDI-сервисы.
+# Ждём до 30 секунд, пока tunnelState не станет "connected".
+transport_label() {
+  case "$1" in
+    localNetwork|wifi|wi-fi) echo "Wi-Fi" ;;
+    wired|usb)               echo "USB" ;;
+    *)                       echo "неизвестно ($1)" ;;
+  esac
+}
+
+log "Поднимаю туннель к устройству (до 30 с)..."
+DET_JSON="$(mktemp -t devicedetails.XXXXXX)"
+trap 'rm -f "$DEV_JSON" "$DET_JSON"' EXIT
+
+TUNNEL_OK=0
+TSTATE="unknown"; TTRANSPORT="unknown"; TBOOT="unknown"; TDDI="unknown"
+TUNNEL_DEADLINE=$((SECONDS + 30))
+while [ "$SECONDS" -le "$TUNNEL_DEADLINE" ]; do
+  if xcrun devicectl device info details --device "$UDID" --json-output "$DET_JSON" >/dev/null 2>&1; then
+    PARSED="$(python3 - "$DET_JSON" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+res = data.get("result") or {}
+cp  = res.get("connectionProperties") or {}
+dp  = res.get("deviceProperties") or {}
+print(cp.get("tunnelState", "unknown"),
+      cp.get("transportType", "unknown"),
+      dp.get("bootState", "unknown"),
+      "true" if dp.get("ddiServicesAvailable") else "false")
+PY
+)" || PARSED=""
+    if [ -n "$PARSED" ]; then
+      read -r TSTATE TTRANSPORT TBOOT TDDI <<< "$PARSED"
+    fi
+    if [ "$TSTATE" = "connected" ]; then
+      TUNNEL_OK=1
+      break
+    fi
+    log "Туннель: ${TSTATE:-unknown} (transport=${TTRANSPORT:-unknown}), жду..."
+  else
+    log "Устройство пока не отвечает, жду..."
+  fi
+  sleep 2
+done
+
+[ "$TUNNEL_OK" = 1 ] || die "Не удалось поднять туннель к $UDID за 30 с. Проверьте: (1) телефон разблокирован; (2) Mac и iPhone в одной Wi-Fi-сети; (3) включён Developer Mode (Настройки → Конфиденциальность и безопасность → Режим разработчика); (4) на iPhone включено «Показывать этот iPhone в Wi-Fi» (Xcode → Window → Devices and Simulators). Если установка падает с NWError 54 — просто запустите скрипт ещё раз."
+
+TRANSPORT="$(transport_label "$TTRANSPORT")"
+ok "Туннель поднят. Транспорт: $TRANSPORT (tunnel=$TSTATE, boot=$TBOOT, ddi=$TDDI)"
+
+[ "$TBOOT" = "booted" ] || die "Телефон не в состоянии booted (boot=$TBOOT). Разблокируйте и включите его, затем повторите."
 
 # --- 2. Сборка и подпись ---------------------------------------------------
 log "Собираю и подписываю $SCHEME (Debug) для $UDID..."
@@ -115,10 +176,10 @@ xcodebuild \
 ok "Сборка готова: $APP_PATH"
 
 # --- 3. Установка ----------------------------------------------------------
-log "Устанавливаю на устройство..."
+log "Устанавливаю на устройство (транспорт: $TRANSPORT)..."
 xcrun devicectl device install app --device "$UDID" "$APP_PATH" \
-  || die "Установка не удалась (см. текст CoreDeviceError выше)."
-ok "Приложение установлено."
+  || die "Установка не удалась (см. текст CoreDeviceError выше). Если это NWError 54 — туннель отвалился; запустите скрипт ещё раз."
+ok "Приложение установлено (транспорт: $TRANSPORT)."
 
 # --- 4. Запуск -------------------------------------------------------------
 log "Запускаю $BUNDLE_ID..."
@@ -127,4 +188,4 @@ xcrun devicectl device process launch --device "$UDID" "$BUNDLE_ID" \
 ok "Приложение запущено."
 
 echo
-ok "Готово: $SCHEME собран, установлен и запущен на $UDID."
+ok "Готово: $SCHEME собран, установлен и запущен на $UDID (транспорт: $TRANSPORT)."
