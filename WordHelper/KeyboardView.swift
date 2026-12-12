@@ -30,12 +30,21 @@ struct KeyboardView: View {
     let onBackspace: () -> Void
     let onClear: () -> Void
 
-    /// Горизонтальные поля по краям: клавиши не заезжают в скругление экрана.
-    private let sideInset: CGFloat = 10
+    /// Зазор между клавишами. Не меняется: 5 pt по горизонтали.
+    private let spacing: CGFloat = 5
+    /// Поля третьего ряда (`z…m`): 10 (боковое поле, как было) + 26, как было.
+    /// Этот ряд остаётся с полями и по центру — так и задумано.
+    private let thirdRowInset: CGFloat = 36
+    /// Доля ширины нижней строки, которую занимает пробел. Остаток (0.4·W)
+    /// делится поровну между `⌫` и `×`, чтобы они дошли до краёв экрана.
+    private let spaceShare: CGFloat = 0.6
     /// Запас поверх safe area снизу.
     private let bottomExtra: CGFloat = 10
 
     @State private var feedback = KeyFeedback()
+    /// Ширина, реально предложенная клавиатуре (полная ширина экрана, т.к.
+    /// контент растянут `ignoresSafeArea` по бокам нет). 0 — до первого замера.
+    @State private var measuredWidth: CGFloat = 0
 
     private let rows: [[String]] = [
         Array("qwertyuiop").map(String.init),
@@ -43,26 +52,57 @@ struct KeyboardView: View {
         Array("zxcvbnm").map(String.init),
     ]
 
+    /// Доступная ширина строки. До первого замера — ширина экрана: приложение
+    /// портретное, клавиатура занимает её целиком, поэтому значение совпадает.
+    private var width: CGFloat {
+        measuredWidth > 0 ? measuredWidth : UIScreen.main.bounds.width
+    }
+
     var body: some View {
         VStack(spacing: 6) {
-            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                HStack(spacing: 5) {
-                    ForEach(row, id: \.self) { letter in
-                        letterKey(letter)
-                    }
-                }
-                .padding(.horizontal, index == 2 ? 26 : 0)
-            }
-            HStack(spacing: 5) {
-                actionKey("⌫", width: 64, sound: 1155, action: onBackspace)
-                actionKey("пробел", width: nil, action: onSpace)
-                actionKey("×", width: 64, sound: 1155, action: onClear)
-            }
+            letterRow(rows[0], inset: 0)
+            letterRow(rows[1], inset: 0)
+            letterRow(rows[2], inset: thirdRowInset)
+            actionRow
         }
-        .padding(.horizontal, sideInset)
         .padding(.top, 8)
         .padding(.bottom, max(bottomInset, 0) + bottomExtra)
+        .frame(width: width)
+        .background(
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { measuredWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { measuredWidth = $0 }
+            }
+        )
         .onAppear { feedback.prepare() }
+    }
+
+    /// Ряд букв. Первый и второй ряды идут без полей (`inset == 0`): крайние
+    /// клавиши начинаются ровно у x = 0 и заканчиваются на x = width. Ширина
+    /// клавиши считается из доступной ширины: `(available − spacing·(n−1)) / n`.
+    private func letterRow(_ letters: [String], inset: CGFloat) -> some View {
+        let count = CGFloat(letters.count)
+        let available = width - inset * 2
+        let keyWidth = (available - spacing * (count - 1)) / count
+        return HStack(spacing: spacing) {
+            ForEach(letters, id: \.self) { letter in
+                letterKey(letter, width: keyWidth)
+            }
+        }
+        .padding(.horizontal, inset)
+    }
+
+    /// Нижняя служебная строка: `⌫` от левого края, `×` до правого, пробел
+    /// широкий между ними. Оставшаяся после пробела ширина делится поровну
+    /// между `⌫` и `×` (пропорционально 20/60/20 всей строки).
+    private var actionRow: some View {
+        let sideWidth = (width - spacing * 2) * (1 - spaceShare) / 2
+        return HStack(spacing: spacing) {
+            actionKey("⌫", width: sideWidth, sound: 1155, action: onBackspace)
+            actionKey("пробел", width: nil, action: onSpace)
+            actionKey("×", width: sideWidth, sound: 1155, action: onClear)
+        }
     }
 
     /// Один путь нажатия: звук + виброотклик + действие.
@@ -72,13 +112,13 @@ struct KeyboardView: View {
         action()
     }
 
-    private func letterKey(_ letter: String) -> some View {
+    private func letterKey(_ letter: String, width: CGFloat) -> some View {
         Button {
             fire { onLetter(letter) }
         } label: {
             Text(letter)
                 .font(.system(size: 24, weight: .medium, design: .rounded))
-                .frame(maxWidth: .infinity)
+                .frame(width: width)
                 .frame(height: 46)
                 .background(Color(white: 0.18))
                 .foregroundColor(.white)
