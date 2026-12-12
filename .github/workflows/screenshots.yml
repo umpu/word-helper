@@ -16,13 +16,37 @@ permissions:
 
 jobs:
   screenshots:
-    name: Screenshots (macos-26 · Xcode 26.6 · iPhone 12 mini)
+    name: Shots (${{ matrix.device }} · ${{ matrix.appearance }})
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' &&
        contains(github.event.pull_request.labels.*.name, 'screenshots'))
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # Аккаунт держит 5 macOS-джобов; 4 варианта идут разом, каждый на своём
+      # раннере. Снимки не завязаны на тайминги UI-тестов, поэтому соседство
+      # джобов им не мешает (в отличие от test.yml, где max-parallel: 3).
+      max-parallel: 4
+      matrix:
+        include:
+          - slug: iphone-se3
+            device: "iPhone SE (3rd generation)"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
+            appearance: light
+          - slug: iphone-12mini-light
+            device: "iPhone 12 mini"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini"
+            appearance: light
+          - slug: iphone-12mini-dark
+            device: "iPhone 12 mini"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini"
+            appearance: dark
+          - slug: iphone-16promax
+            device: "iPhone 16 Pro Max"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
+            appearance: light
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,15 +64,15 @@ jobs:
           esac
 
       # Та же логика выбора устройства, что в .github/actions/run-ui-tests:
-      # ищем iPhone 12 mini на последнем доступном iOS-рантайме, при отсутствии
-      # создаём на нём новый. Экспортирует SIM_UDID в GITHUB_ENV.
-      - name: Resolve simulator (iPhone 12 mini)
+      # ищем устройство нужного типа на последнем доступном iOS-рантайме, при
+      # отсутствии создаём на нём новое. Экспортирует SIM_UDID в GITHUB_ENV.
+      - name: Resolve simulator (${{ matrix.device }})
         run: |
           set -euo pipefail
-          python3 - "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini" <<'PY'
+          python3 - "${{ matrix.device_type }}" "${{ matrix.slug }}" <<'PY'
           import json, os, re, subprocess, sys
 
-          device_type = sys.argv[1]
+          device_type, slug = sys.argv[1], sys.argv[2]
 
           def simctl_json(*args):
               out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
@@ -89,7 +113,7 @@ jobs:
               udid, rt, name = chosen
               print(f"Selected existing simulator '{name}' {udid} on {rt}")
           else:
-              name = "WH " + device_type.rsplit(".", 1)[-1]
+              name = "WH " + slug
               udid = None
               rt = None
               for candidate in reversed(runtime_ids):
@@ -116,6 +140,9 @@ jobs:
           set -euo pipefail
           xcrun simctl boot "$SIM_UDID" || true
           xcrun simctl bootstatus "$SIM_UDID" -b
+          # Тема приложения — системная: переключаем симулятор до установки,
+          # чтобы первый же кадр приложения был в нужной теме.
+          xcrun simctl ui "$SIM_UDID" appearance "${{ matrix.appearance }}"
           # Аккуратный статус-бар на снимках (время, полная батарея).
           xcrun simctl status_bar "$SIM_UDID" override \
             --time "9:41" \
@@ -141,49 +168,32 @@ jobs:
           set -euo pipefail
           APP="build-ci/Build/Products/Debug-iphonesimulator/WordHelper.app"
           BUNDLE_ID="com.tahoe.wordhelper"
+          OUT="artifacts/${{ matrix.slug }}"
           xcrun simctl install "$SIM_UDID" "$APP"
-          mkdir -p artifacts
-          for word in run fly x counterproductive a; do
-            echo "::group::screenshot $word"
+          mkdir -p "$OUT"
+          # `run` — много блоков; `fly` — два блока с нумерацией; `x` — короткий
+          # результат (левый край); `counterproductive` — длинное слово, не
+          # должно расползаться. `-seedWord` читается ContentView под #if DEBUG.
+          for word in run fly x counterproductive; do
+            echo "::group::$word → $OUT/$word.png"
             xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-            # `-seedWord` читается ContentView под #if DEBUG (сборка Debug выше):
-            # слово попадает в поле без набора клавиатурой.
             xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord "$word"
-            # Даём SwiftUI отрисовать список и прижатие к полю (здесь, в отличие
-            # от тестов, фиксированная пауза допустима и достаточна).
-            sleep 1.5
-            xcrun simctl io "$SIM_UDID" screenshot "artifacts/$word.png"
-            sips -g pixelWidth -g pixelHeight "artifacts/$word.png" | tail -2
+            # SwiftUI успевает отрисовать список и прижать его к полю; 2 с —
+            # верхняя граница из требуемых 1.5–2 с.
+            sleep 2
+            xcrun simctl io "$SIM_UDID" screenshot "$OUT/$word.png"
+            sips -g pixelWidth -g pixelHeight "$OUT/$word.png" | tail -2
             echo "::endgroup::"
           done
-
-      # Светлая и тёмная тема: приложение следует системной теме, поэтому
-      # переключаем сам симулятор (`simctl ui ... appearance`) и снимаем по
-      # кадру. Оба снимка — с одного устройства, разрешение совпадает.
-      - name: Capture light and dark theme
-        run: |
-          set -euo pipefail
-          BUNDLE_ID="com.tahoe.wordhelper"
-          for appearance in light dark; do
-            echo "::group::theme $appearance"
-            xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-            xcrun simctl ui "$SIM_UDID" appearance "$appearance"
-            xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord run
-            # Смена темы перерисовывает SpringBoard, а первый кадр приложения —
-            # пусковой экран. 3.5 с хватает, чтобы SwiftUI успел отрисовать
-            # контент, иначе снимок ловит белую/чёрную заставку.
-            sleep 3.5
-            xcrun simctl io "$SIM_UDID" screenshot "artifacts/theme-$appearance.png"
-            sips -g pixelWidth -g pixelHeight "artifacts/theme-$appearance.png" | tail -2
-            echo "::endgroup::"
-          done
+          sips -g pixelWidth -g pixelHeight "$OUT"/*.png > "$OUT/sizes.txt"
+          cat "$OUT/sizes.txt"
 
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: screenshots
-          path: artifacts/*.png
+          name: shots-${{ matrix.slug }}
+          path: artifacts/${{ matrix.slug }}
           if-no-files-found: warn
           retention-days: 14
 
