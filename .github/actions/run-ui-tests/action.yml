@@ -85,7 +85,6 @@ runs:
             f.write(f"SIM_UDID={udid}\n")
             f.write(f"SIM_RUNTIME={rt}\n")
         PY
-        echo "SIM_UDID=$SIM_UDID  SIM_RUNTIME=$SIM_RUNTIME  device=${{ inputs.device }}"
 
     # Кэш DerivedData: сборка нужна в каждом джобе (в матрице два разных Xcode,
     # один build-for-testing на оба не годится), поэтому ускоряем повторные

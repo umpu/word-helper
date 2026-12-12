@@ -177,8 +177,6 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write(f"SIM_UDID={udid}\n")
           PY
-          echo "SIM_UDID=$SIM_UDID"
-
       - name: Run dictionary stress unit tests
         run: |
           set -euo pipefail
