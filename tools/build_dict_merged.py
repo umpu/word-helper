@@ -56,6 +56,7 @@ import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_dict_wikdict as wikdict  # noqa: E402
+import trim_senses  # noqa: E402
 
 DEFAULT_SRC = os.path.join("Resources", "en-ru.sqlite3")
 DEFAULT_OUT = os.path.join("Resources", "dict.sqlite")
@@ -389,7 +390,12 @@ def prepare_entries(src_path: str, kaikki_path: str):
     return entries, kaikki, examples_by_lemma
 
 
-def build(src_path: str, kaikki_path: str, out_path: str) -> dict[str, int]:
+def build(
+    src_path: str,
+    kaikki_path: str,
+    out_path: str,
+    trim_glosses: bool = True,
+) -> dict[str, int]:
     entries, kaikki, examples_by_lemma = prepare_entries(src_path, kaikki_path)
 
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -426,6 +432,7 @@ def build(src_path: str, kaikki_path: str, out_path: str) -> dict[str, int]:
         "rows": 0,
         "translations": 0,
         "senses": 0,
+        "senses_trimmed": 0,
         "ipa": 0,
         "examples": 0,
     }
@@ -444,6 +451,11 @@ def build(src_path: str, kaikki_path: str, out_path: str) -> dict[str, int]:
     for key, norm, record in inserted:
         kaikki_record = kaikki.get(key)
         sense = (kaikki_record or {}).get("sense") or record["sense"]
+        if trim_glosses and sense:
+            trimmed = trim_senses.trim_sense(sense)
+            if trimmed != sense:
+                stats["senses_trimmed"] += 1
+                sense = trimmed
         ipa = (kaikki_record or {}).get("ipa") or ""
         batch.append(
             (
@@ -529,6 +541,11 @@ def main() -> int:
         help="kaikki EN→RU slice (.jsonl or .jsonl.gz)",
     )
     parser.add_argument("--out", default=DEFAULT_OUT, help="output sqlite path")
+    parser.add_argument(
+        "--no-trim-senses",
+        action="store_true",
+        help="keep full sense glosses (skip display trimming; see trim_senses.py)",
+    )
     args = parser.parse_args()
 
     if not args.kaikki:
@@ -541,11 +558,14 @@ def main() -> int:
     if not os.path.exists(args.src):
         wikdict.download_source(args.src)
 
-    stats = build(args.src, args.kaikki, args.out)
+    stats = build(
+        args.src, args.kaikki, args.out, trim_glosses=not args.no_trim_senses
+    )
     size = os.path.getsize(args.out)
     print(
         f"wrote {args.out}: {stats['lemmas']} lemmas, {stats['rows']} rows, "
-        f"{stats['translations']} translations, {stats['senses']} senses, "
+        f"{stats['translations']} translations, {stats['senses']} senses "
+        f"({stats['senses_trimmed']} trimmed), "
         f"{stats['ipa']} with IPA, {stats['examples']} examples, "
         f"{size} bytes ({size / 1048576:.2f} MiB)"
     )

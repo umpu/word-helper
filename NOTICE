@@ -64,6 +64,13 @@ tools/build_dict_merged.py:
   - English sense glosses come from kaikki, falling back to WikDict; IPA is
     the first kaikki ``/…/`` value; up to three English usage examples per
     lemma are kept;
+  - English sense glosses are trimmed for display: trailing reference/genealogy
+    sections (``See also``, ``Synonyms``, ``Compare``, ``Cf.``, ``Usage notes``,
+    ``Quotations:``, ``Examples:``, ``Etymology:``) and bracketed citation or
+    reference inserts are removed. Definitions themselves are kept (multiple
+    sentences and ``;``-separated senses included). Rebuild the untrimmed
+    variant with ``--no-trim-senses``; see ``tools/trim_senses.py`` and
+    ``docs/dictionary-sources.md``;
   - wiki markup in WikDict translations ([[target|display]] / [[word]]) is
     stripped to the display form;
   - a folded, lowercased lookup key was added.

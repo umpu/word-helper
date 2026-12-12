@@ -174,20 +174,12 @@ struct ContentView: View {
     }
 
     private func matches(_ entries: [Entry]) -> some View {
-        let total = entries.reduce(0) {
-            $0 + uniqueTranslations($1.translations).count
-        }
         let ids = entries.map(\.id).joined(separator: "|")
         // Список растёт вверх: первый (самый частый) блок лежит у поля ввода,
         // следующие — выше. Поэтому контент выводится в обратном порядке, а
         // прокрутка прижимается к нижнему блоку.
         let bottomID = entries.first?.id
         return VStack(alignment: .leading, spacing: 0) {
-            Text("переводов: \(total)")
-                .font(.system(size: 15, design: .rounded))
-                .foregroundColor(Color(white: 0.55))
-                .padding(.horizontal, 16)
-                .padding(.bottom, 4)
             GeometryReader { geometry in
                 ScrollViewReader { proxy in
                     ScrollView {
