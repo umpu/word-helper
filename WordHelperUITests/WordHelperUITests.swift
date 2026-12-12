@@ -194,10 +194,11 @@ final class WordHelperUITests: XCTestCase {
 
     /// (e) Возврат из фона выделяет слово: первая буква заменяет его, а не дописывает.
     func testReturnFromBackgroundReplacesWord() {
-        // Длинное слово подаём seed-аргументом; клавишей проверяем только
-        // замену после возврата из фона (одна буква), а не набор «run».
-        let app = launch("run")
+        let app = launch(nil)
         sleep(1)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        tapKeys(app, "run")
         XCTAssertTrue(waitForDisplay(app, text: "run"))
 
         XCUIDevice.shared.press(.home)
