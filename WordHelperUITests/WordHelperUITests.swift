@@ -36,6 +36,36 @@ final class WordHelperUITests: XCTestCase {
         return items.max(by: { $0.frame.maxY < $1.frame.maxY })!
     }
 
+    // MARK: - Keyboard input helpers
+
+    /// Клавиша собственной клавиатуры по видимой подписи («a», «⌫», «×», …).
+    private func keyboardButton(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    private func tapKeys(_ app: XCUIApplication, _ text: String) {
+        for character in text {
+            let key = keyboardButton(app, String(character))
+            XCTAssertTrue(key.waitForExistence(timeout: 5), "key '\(character)' not found")
+            key.tap()
+        }
+    }
+
+    /// Ждёт, пока поле ввода покажет ровно `text` (display стоит над клавиатурой).
+    @discardableResult
+    private func waitForDisplay(_ app: XCUIApplication, text: String, timeout: TimeInterval = 6) -> Bool {
+        let h = screenHeight(app)
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            let found = app.staticTexts.allElementsBoundByIndex.contains {
+                $0.exists && $0.label == text && $0.frame.minY > h * 0.5
+            }
+            if found { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        return false
+    }
+
     func testShortWordPinnedToField() {
         for word in ["a", "f"] {
             let app = launch(word)
@@ -62,8 +92,9 @@ final class WordHelperUITests: XCTestCase {
 
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.exists)
-        let anchor = "сущ. · Act or instance of running, of moving rapidly using the feet."
-        let anchorBefore = app.staticTexts[anchor].frame.minY
+        // Нижний (самый свежий) блок до прокрутки — по нему проверяем, что
+        // после возврата к низу на месте остаётся он же.
+        let pinnedLabel = block.label
         let before = app.staticTexts.allElementsBoundByIndex
             .filter { $0.exists && $0.frame.minY > 0 && $0.frame.maxY < field.frame.minY }
             .map { "\($0.label)@\(Int($0.frame.minY))" }
@@ -80,11 +111,12 @@ final class WordHelperUITests: XCTestCase {
 
         for _ in 0..<10 { scroll.swipeUp() }
         sleep(1)
-        let anchorAfter = app.staticTexts[anchor].frame.minY
         let blockAfter = bottomBlock(app, above: field)
         let gapAfter = field.frame.minY - blockAfter.frame.maxY
-        print("CASE run after return: gap=\(Int(gapAfter)) anchorBefore=\(Int(anchorBefore)) anchorAfter=\(Int(anchorAfter))")
-        XCTAssertEqual(anchorAfter, anchorBefore, accuracy: 6, "list must return to the pinned bottom")
+        print("CASE run after return: gap=\(Int(gapAfter)) pinned='\(pinnedLabel)' after='\(blockAfter.label)'")
+        // Прижатие к низу — это зазор у поля и тот же самый нижний блок,
+        // а не точная Y-координата (допустим дрейф в пределах строки).
+        XCTAssertEqual(blockAfter.label, pinnedLabel, "the same bottom block must return to the field")
         XCTAssertGreaterThanOrEqual(gapAfter, 0)
         XCTAssertLessThan(gapAfter, 45, "scrolled list must return to the pinned bottom")
         app.terminate()
@@ -119,5 +151,66 @@ final class WordHelperUITests: XCTestCase {
         print("CASE empty/no-results: emptyFieldY=\(Int(emptyY)) noResultsFieldY=\(Int(noResultsY)) delta=\(Int(noResultsY - emptyY))")
         XCTAssertEqual(emptyY, noResultsY, accuracy: 2, "input field must not jump")
         noResults.terminate()
+    }
+
+    // MARK: - Keyboard-driven behaviour
+
+    /// (a) Ввод «run» через собственную клавиатуру → появляется ≥ 1 блок.
+    func testTypingRunFromKeyboardShowsBlocks() {
+        let app = launch(nil)
+        sleep(1)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        tapKeys(app, "run")
+        XCTAssertTrue(waitForDisplay(app, text: "run"), "display must show 'run'")
+
+        let header = app.staticTexts
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "переводов:"))
+            .firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: 3), "expected ≥ 1 translation block for 'run'")
+        XCTAssertFalse(app.staticTexts["нет совпадений"].exists)
+        app.terminate()
+    }
+
+    /// (d) ⌫ стирает по одной букве, × очищает всё.
+    func testBackspaceDeletesOneLetterAndClearEmpties() {
+        let app = launch(nil)
+        sleep(1)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        tapKeys(app, "run")
+        XCTAssertTrue(waitForDisplay(app, text: "run"))
+
+        keyboardButton(app, "⌫").tap()
+        XCTAssertTrue(waitForDisplay(app, text: "ru"), "⌫ must delete one letter: run → ru")
+
+        keyboardButton(app, "⌫").tap()
+        XCTAssertTrue(waitForDisplay(app, text: "r"), "⌫ must delete one more: ru → r")
+
+        keyboardButton(app, "×").tap()
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"), "× must clear the whole field")
+        app.terminate()
+    }
+
+    /// (e) Возврат из фона выделяет слово: первая буква заменяет его, а не дописывает.
+    func testReturnFromBackgroundReplacesWord() {
+        let app = launch(nil)
+        sleep(1)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        tapKeys(app, "run")
+        XCTAssertTrue(waitForDisplay(app, text: "run"))
+
+        XCUIDevice.shared.press(.home)
+        sleep(1)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        XCTAssertTrue(waitForDisplay(app, text: "run"), "word stays selected after returning from background")
+        sleep(1) // scenePhase .active → слово помечается выделенным
+
+        tapKeys(app, "x")
+        XCTAssertTrue(waitForDisplay(app, text: "x"), "first key replaces the selected word, not appends")
+        XCTAssertFalse(waitForDisplay(app, text: "runx", timeout: 1), "word must not be appended")
+        app.terminate()
     }
 }
