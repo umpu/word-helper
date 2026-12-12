@@ -18,13 +18,18 @@ The lookup key is the normalized lemma (NFKD, combining marks removed,
 casefold) followed by the canonical part of speech: ``(lemma, pos)``. One
 ``entries`` row is written per key.
 
-* ``translations_json`` — union, exact-string deduplicated, WikDict tokens
-  first (source order), kaikki tokens appended.
+* ``translations_json`` — union, case-insensitively deduplicated, WikDict
+  tokens first (source order), kaikki tokens appended.
 * ``sense`` — first English gloss from kaikki; WikDict sense when kaikki has
   no gloss for the key.
 * ``ipa`` — first kaikki ``sounds[].ipa`` matching ``/…/``; empty otherwise.
 * ``examples(entry_id, text)`` — up to three English examples per lemma from
   kaikki, attached to the lemma's first (lowest-id) entry.
+
+Every text field is cleaned first: HTML tags/comments and entities are
+removed or decoded, wiki markup is unwrapped, invisible/control characters
+are dropped, whitespace is collapsed, known trailing grammatical marks are
+stripped from translations, and lemmas without any Latin letter are dropped.
 
 WikDict rows without a POS are backfilled with the unique kaikki POS for the
 same lemma when one exists; otherwise they stay under POS ``""``.
@@ -41,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import html
 import json
 import os
 import re
@@ -85,6 +91,114 @@ KAIKKI_POS = {
 _IPA = re.compile(r"^/.+/$")
 _CYRILLIC = re.compile(r"[\u0400-\u04FF]")
 _LATIN = re.compile(r"[A-Za-z]")
+_DIGIT = re.compile(r"[0-9]")
+
+# --- Cleaning layer -------------------------------------------------------
+#
+# Every text field (headword, translations, sense, examples, ipa) goes through
+# the same deterministic cleanup before it reaches SQLite. The rules are the
+# ones from runs/2026-12-13-1830-h-dict-anomalies/00-brief.md:
+#   * strip HTML comments and tags, keep their text content;
+#   * decode HTML entities (named and numeric);
+#   * drop wiki templates {{...}}, unwrap wiki links [[a|b]] -> b;
+#   * drop italics/bold quotes ''...'' -> ...;
+#   * drop invisible/control characters and non-breaking spaces;
+#   * collapse whitespace and trim.
+
+_HTML_COMMENT = re.compile(r"<!--.*?-->", re.S)
+_HTML_TAG = re.compile(r"<[^>]*>")
+_WIKI_TEMPLATE = re.compile(r"\{\{.*?\}\}", re.S)
+_WIKI_LINK = re.compile(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]")
+_QUOTES = re.compile(r"'{2,5}")
+_INVISIBLE = re.compile(r"[\u200b-\u200f\u2060\ufeff\u00ad\u0000-\u001f\u007f]")
+
+# Trailing grammatical/register marks stripped from translations (rule 8).
+# Explicit list, longest first so "technical" wins over "f".
+_TRAILING_MARKS = ("technical", "fig.", "etc.", "lit.", "pl", "f", "m", "n")
+
+
+def has_latin(value: str) -> bool:
+    """True when the string contains at least one ASCII Latin letter."""
+    return bool(_LATIN.search(value or ""))
+
+
+def has_digit(value: str) -> bool:
+    """True when the string contains an ASCII digit.
+
+    Lemmas with digits are dropped on purpose: the app ships its own keyboard
+    with no number row, so such queries cannot be typed. Do not re-add them
+    (see docs/architecture.md, "Сборка словаря"). Applies to headwords only —
+    digits inside translations/senses stay, they are often meaningful.
+    """
+    return bool(_DIGIT.search(value or ""))
+
+
+def strip_markup(value: str | None) -> str:
+    """Remove HTML/entities/wiki/invisible markup from a raw string."""
+    if not value:
+        return ""
+    text = _HTML_COMMENT.sub("", value)
+    text = html.unescape(text)
+    text = _HTML_TAG.sub("", text)
+    text = _WIKI_TEMPLATE.sub("", text)
+    text = _WIKI_LINK.sub(r"\1", text)
+    text = (
+        text.replace("[[", "")
+        .replace("]]", "")
+        .replace("{{", "")
+        .replace("}}", "")
+    )
+    text = _QUOTES.sub("", text)
+    text = _INVISIBLE.sub("", text)
+    text = text.replace("\u00a0", " ")
+    return text
+
+
+def clean_text(value: str | None) -> str:
+    """Strip markup, NFC-normalize, collapse whitespace and trim."""
+    if not value:
+        return ""
+    text = strip_markup(value)
+    return unicodedata.normalize("NFC", " ".join(text.split())).strip()
+
+
+def strip_trailing_marks(value: str) -> str:
+    """Remove known trailing grammatical/register marks (rule 8)."""
+    text = value
+    changed = True
+    while changed:
+        changed = False
+        for mark in _TRAILING_MARKS:
+            match = re.search(r"(?:^|\s)" + re.escape(mark) + r"$", text)
+            if match:
+                text = text[: match.start()].rstrip(" ,;")
+                changed = True
+    return text
+
+
+def clean_translation(value: str | None) -> str:
+    """Full cleanup for a translation token, including trailing marks."""
+    text = clean_text(value)
+    text = strip_trailing_marks(text)
+    return " ".join(text.split()).strip()
+
+
+def clean_ipa(value: str | None) -> str:
+    """Keep IPA only when it matches /…/; otherwise return empty (rule 10)."""
+    text = clean_text(value)
+    return text if text and _IPA.match(text) else ""
+
+
+def dedup_casefold(values: list[str]) -> list[str]:
+    """Case-insensitive de-duplication, preserving the first occurrence."""
+    seen: set[str] = set()
+    result: list[str] = []
+    for value in values:
+        key = value.casefold()
+        if key and key not in seen:
+            seen.add(key)
+            result.append(value)
+    return result
 
 
 def canon_kaikki_pos(pos: str) -> str:
@@ -95,13 +209,6 @@ def canon_kaikki_pos(pos: str) -> str:
     if mapped:
         return mapped
     return pos[:1].upper() + pos[1:]
-
-
-def clean_text(value: str | None) -> str:
-    """NFC + collapse whitespace; preserve stress marks and letter case."""
-    if not value:
-        return ""
-    return unicodedata.normalize("NFC", " ".join(value.split())).strip()
 
 
 def clean_example(value: str | None) -> str:
@@ -137,7 +244,7 @@ def load_kaikki(path: str):
                 continue
 
             word = clean_text(raw.get("word"))
-            if not word:
+            if not word or not has_latin(word) or has_digit(word):
                 continue
             pos = canon_kaikki_pos(raw.get("pos"))
             key = (wikdict.norm_headword(word), pos)
@@ -146,8 +253,8 @@ def load_kaikki(path: str):
             for sound in raw.get("sounds") or []:
                 # raw-wiktextract: {"ipa": "/…/"}; processed slice: "/…/".
                 raw_ipa = sound if isinstance(sound, str) else sound.get("ipa")
-                value = clean_text(raw_ipa)
-                if value and _IPA.match(value):
+                value = clean_ipa(raw_ipa)
+                if value:
                     ipa = value
                     break
 
@@ -174,17 +281,16 @@ def load_kaikki(path: str):
                     break
 
             translations: list[str] = []
-            seen: set[str] = set()
             for translation in raw.get("translations") or []:
                 # raw-wiktextract tags each entry with code; the processed
                 # slice keeps only Russian, so code may be absent.
                 code = translation.get("code")
                 if code not in (None, "ru"):
                     continue
-                value = clean_text(translation.get("word"))
-                if value and value not in seen:
-                    seen.add(value)
+                value = clean_translation(translation.get("word"))
+                if value:
                     translations.append(value)
+            translations = dedup_casefold(translations)
             if not translations:
                 continue
 
@@ -204,11 +310,9 @@ def load_kaikki(path: str):
                     record["ipa"] = ipa
                 if not record["sense"]:
                     record["sense"] = sense
-                seen = set(record["translations"])
-                for value in translations:
-                    if value not in seen:
-                        seen.add(value)
-                        record["translations"].append(value)
+                record["translations"] = dedup_casefold(
+                    record["translations"] + translations
+                )
                 for text in examples:
                     if text not in record["examples"]:
                         record["examples"].append(text)
@@ -222,7 +326,15 @@ def load_wikdict(src_path: str, kaikki_lemmas: dict[str, set[str]]):
     entries: dict[tuple[str, str], dict] = {}
 
     for headword, pos, sense, translations in wikdict.iter_source_rows(src_path):
-        if not headword:
+        headword = clean_text(headword)
+        if not headword or not has_latin(headword) or has_digit(headword):
+            continue
+        sense = clean_text(sense)
+        translations = dedup_casefold(
+            [clean_translation(value) for value in translations]
+        )
+        translations = [value for value in translations if value]
+        if not translations:
             continue
         norm = wikdict.norm_headword(headword)
         if not pos:
@@ -240,11 +352,9 @@ def load_wikdict(src_path: str, kaikki_lemmas: dict[str, set[str]]):
             }
         if not record["sense"] and sense:
             record["sense"] = sense
-        seen = set(record["translations"])
-        for value in translations:
-            if value not in seen:
-                seen.add(value)
-                record["translations"].append(value)
+        record["translations"] = dedup_casefold(
+            record["translations"] + translations
+        )
 
     return entries
 
@@ -264,11 +374,9 @@ def prepare_entries(src_path: str, kaikki_path: str):
                 "translations": list(record["translations"]),
             }
             continue
-        seen = set(existing["translations"])
-        for value in record["translations"]:
-            if value not in seen:
-                seen.add(value)
-                existing["translations"].append(value)
+        existing["translations"] = dedup_casefold(
+            existing["translations"] + record["translations"]
+        )
 
     # examples per lemma: union across POS, first three, attached to the
     # lemma's first entry below.

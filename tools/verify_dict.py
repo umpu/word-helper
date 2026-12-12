@@ -43,7 +43,11 @@ def scan_kaikki(path: str) -> dict[str, int]:
             except json.JSONDecodeError:
                 continue
             word = builder.clean_text(raw.get("word"))
-            if not word:
+            if (
+                not word
+                or not builder.has_latin(word)
+                or builder.has_digit(word)
+            ):
                 continue
             ru = [
                 builder.clean_text(t.get("word"))
@@ -68,7 +72,13 @@ def scan_wikdict(path: str) -> dict[str, int]:
     rows = 0
     tokens = 0
     for headword, _pos, _sense, translations in wikdict.iter_source_rows(path):
-        if not headword or not translations:
+        headword = builder.clean_text(headword)
+        if (
+            not headword
+            or not translations
+            or not builder.has_latin(headword)
+            or builder.has_digit(headword)
+        ):
             continue
         lemmas.add(wikdict.norm_headword(headword))
         rows += 1
@@ -210,14 +220,15 @@ def main() -> int:
     expected_examples = sum(
         min(len(values), MAX_EXAMPLES) for values in examples_by_lemma.values()
     )
-    # examples_by_lemma has an entry for every kaikki record, so its keys are
-    # the full set of normalized kaikki lemmas.
-    wiki_lemmas = {
-        wikdict.norm_headword(h)
-        for h, _p, _s, tr in wikdict.iter_source_rows(args.src)
-        if h and tr
+    # Cleaning can drop a source row (no Latin letters, empty translations),
+    # so the authoritative lemma set is the in-memory merge, not the raw
+    # sources. This still validates that SQLite stores exactly what the
+    # shared builder computes.
+    expected_lemmas = {
+        norm
+        for (norm, _pos), record in entries.items()
+        if record["translations"]
     }
-    source_lemmas = wiki_lemmas | set(examples_by_lemma)
 
     db = scan_db(args.db)
 
@@ -254,7 +265,7 @@ def main() -> int:
         and db["ipa"] == expected_ipa
         and db["examples"] == expected_examples
         and db["version"] == builder.SCHEMA_VERSION
-        and db["lemmas"] == len(source_lemmas)
+        and db["lemmas"] == len(expected_lemmas)
     )
     if ok:
         print(
