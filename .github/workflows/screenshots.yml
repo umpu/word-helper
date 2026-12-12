@@ -157,6 +157,24 @@ jobs:
             echo "::endgroup::"
           done
 
+      # Светлая и тёмная тема: приложение следует системной теме, поэтому
+      # переключаем сам симулятор (`simctl ui ... appearance`) и снимаем по
+      # кадру. Оба снимка — с одного устройства, разрешение совпадает.
+      - name: Capture light and dark theme
+        run: |
+          set -euo pipefail
+          BUNDLE_ID="com.tahoe.wordhelper"
+          for appearance in light dark; do
+            echo "::group::theme $appearance"
+            xcrun simctl ui "$SIM_UDID" appearance "$appearance"
+            xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+            xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord run
+            sleep 1.5
+            xcrun simctl io "$SIM_UDID" screenshot "artifacts/theme-$appearance.png"
+            sips -g pixelWidth -g pixelHeight "artifacts/theme-$appearance.png" | tail -2
+            echo "::endgroup::"
+          done
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4
