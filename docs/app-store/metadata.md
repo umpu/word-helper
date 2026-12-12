@@ -2,7 +2,9 @@
 
 Готовые к копипасту значения. Лимиты — из досье
 `runs/2026-12-12-2315-h-store-ready/10-dossier.json` (A2-*, A9-4, A10-*).
-Поля, где нужны реальные данные владельца аккаунта, помечены **TODO**.
+Всё, что можно вывести из репозитория, заполнено. Два поля, которые нельзя
+вывести (Support email и App Review contact), вынесены в раздел
+[«Требует человека»](#требует-человека-2-поля) — в основных полях заглушек нет.
 
 ## App Information
 
@@ -16,7 +18,7 @@
 | Primary Category | **Reference** | словарь — прямой пример Reference (A10-1) |
 | Secondary Category | **Education** | vocabulary/language learning (A10-2) |
 | Age Rating | **4+** | нет спорного контента, рекламы, UGC, общения (A10-3) |
-| Copyright | `2026 umpu` | **TODO**: имя/название правообладателя; год, знак © добавит Apple (A2-10) |
+| Copyright | `2026 Andrei Gorbunov` | знак © Apple добавит автоматически (A2-10) |
 
 ## Version Information (1.0.0)
 
@@ -75,13 +77,13 @@ Word Helper — компактный справочник для тех, ком�
 
 | Поле | Значение | Примечание |
 |---|---|---|
-| Support URL (обязательно) | `https://github.com/umpu/word-helper/issues` | **TODO**: Apple требует на странице реальные контакты (email/телефон, A2-6). Добавьте email в README/страницу поддержки. |
+| Support URL (обязательно) | `https://github.com/umpu/word-helper/issues` | страница поддержки; issues должны быть открыты. Email — см. раздел «Требует человека» (A2-6) |
 | Marketing URL (опционально) | `https://github.com/umpu/word-helper` | репозиторий проекта |
 | Privacy Policy URL (обязательно) | `https://umpu.github.io/word-helper/privacy/` | публичный HTTPS-адрес файла `docs/privacy.md` (A2-8, A8-*) |
 
 ### App Review Information
 
-Контакт (имя, email, телефон) — **TODO**: данные владельца аккаунта (A9-4).
+Контакт (имя, email, телефон) — см. раздел «Требует человека» ниже (A9-4).
 Sign-in required — **нет**, демо-аккаунт не нужен (A9-5).
 
 Notes (≤4000 байт):
@@ -111,3 +113,17 @@ Tracking — нет: данные не покидают устройство (A6
 `ITSAppUsesNonExemptEncryption = NO` уже задан в target build settings
 (`INFOPLIST_KEY_ITSAppUsesNonExemptEncryption`), сетевого кода в приложении
 нет; вопросов при загрузке быть не должно (A7-1, A7-4).
+
+## Требует человека (2 поля)
+
+Эти данные есть только у владельца аккаунта; из репозитория они не
+выводятся и здесь не выдумываются.
+
+1. **Support email** — адрес, на который Apple и пользователи могут писать.
+   Куда: App Store Connect → App Information → **Support URL** должна вести
+   на страницу с этим адресом (сейчас это GitHub Issues; добавьте email в
+   README/страницу поддержки, чтобы требование A2-6 выполнялось), а также
+   укажите его в тексте страницы поддержки.
+2. **App Review contact** — имя, email, телефон контактного лица.
+   Куда: App Store Connect → версия → **App Review Information → Contact**
+   (Sign-in required — off).

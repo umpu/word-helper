@@ -7,13 +7,15 @@
 
 ## 0. До начала
 
+- [ ] **Вписать два контактных поля** из `docs/app-store/metadata.md`
+      (раздел «Требует человека»): Support email и App Review contact
+      (имя, email, телефон). Остальные метаданные уже заполнены.
+- [ ] В GitHub включены Issues — Support URL
+      `https://github.com/umpu/word-helper/issues` должен открываться.
 - [ ] Apple Developer Program активен, соглашение принято. **[платный аккаунт]**
 - [ ] В Xcode → Settings → Accounts добавлен Apple ID с командой. **[платный аккаунт]**
 - [ ] `DEVELOPMENT_TEAM` в проекте заполнен (сейчас пустой, `CODE_SIGN_STYLE = Automatic`).
-- [ ] Заполнены **TODO** из `docs/app-store/metadata.md`: email/телефон поддержки,
-      правообладатель в Copyright.
-- [ ] Опубликован `docs/privacy.md` по публичному HTTPS-URL (сейчас —
-      `https://umpu.github.io/word-helper/privacy/`).
+- [ ] Политика доступна по HTTPS: `https://umpu.github.io/word-helper/privacy/`.
 
 ## 1. Запись приложения в App Store Connect
 
@@ -22,7 +24,7 @@
       Bundle ID: `com.tahoe.wordhelper`; SKU: `wordhelper-ios-1`.
 - [ ] App Information: Subtitle `Офлайн-словарь EN→RU`, категории
       Reference (primary) / Education (secondary), Age Rating 4+,
-      Copyright `2026 <правообладатель>`.
+      Copyright `2026 Andrei Gorbunov`.
 - [ ] App Privacy: «No, we do not collect data from this app».
 - [ ] Pricing: Free, доступность — нужные страны.
 
