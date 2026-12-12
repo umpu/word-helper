@@ -1,0 +1,171 @@
+name: screenshots
+
+on:
+  workflow_dispatch:
+  # Необязательный запуск на PR: только по метке `screenshots`, чтобы не жечь
+  # macOS-минуты на каждый pull_request.
+  pull_request:
+    types: [labeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    name: Screenshots (macos-26 · Xcode 26.6 · iPhone 12 mini)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       contains(github.event.pull_request.labels.*.name, 'screenshots'))
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 26.6
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_26.6.app"
+          version="$(xcodebuild -version)"
+          version="${version%%$'\n'*}"
+          echo "$version"
+          case "$version" in
+            "Xcode 26.6"*) ;;
+            *) echo "expected Xcode 26.6, got: $version" >&2; exit 1 ;;
+          esac
+
+      # Та же логика выбора устройства, что в .github/actions/run-ui-tests:
+      # ищем iPhone 12 mini на последнем доступном iOS-рантайме, при отсутствии
+      # создаём на нём новый. Экспортирует SIM_UDID в GITHUB_ENV.
+      - name: Resolve simulator (iPhone 12 mini)
+        run: |
+          set -euo pipefail
+          python3 - "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini" <<'PY'
+          import json, os, re, subprocess, sys
+
+          device_type = sys.argv[1]
+
+          def simctl_json(*args):
+              out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
+              return json.loads(out)
+
+          ios = [
+              r for r in simctl_json("list", "runtimes", "--json")["runtimes"]
+              if r.get("isAvailable")
+              and r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS")
+          ]
+          # На Xcode 27 в списке есть составные runtime-id вида
+          # `...iOS-27-2-iPhone19-4`; создать на них устройство нельзя (exit 147).
+          # Берём базовый идентификатор `...iOS-<major>-<minor>`; если базового
+          # нет — откатываемся на все доступные iOS-рантаймы.
+          base = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(-\d+)?$")
+          runtimes = [r for r in ios if base.match(r["identifier"])] or ios
+          if not runtimes:
+              sys.exit("no available iOS runtime")
+          runtimes.sort(key=lambda r: tuple(
+              int(p) for p in r.get("version", "0").split(".") if p.isdigit()
+          ))
+          print("Available iOS runtimes:")
+          for r in runtimes:
+              print(f"  - {r.get('name')}  {r.get('identifier')}")
+          runtime_ids = [r["identifier"] for r in runtimes]
+
+          devices = simctl_json("list", "devices", "--json")["devices"]
+          chosen = None
+          for rt in reversed(runtime_ids):
+              for d in devices.get(rt, []):
+                  if d.get("deviceTypeIdentifier") == device_type and d.get("isAvailable"):
+                      chosen = (d["udid"], rt, d.get("name"))
+                      break
+              if chosen:
+                  break
+
+          if chosen:
+              udid, rt, name = chosen
+              print(f"Selected existing simulator '{name}' {udid} on {rt}")
+          else:
+              name = "WH " + device_type.rsplit(".", 1)[-1]
+              udid = None
+              rt = None
+              for candidate in reversed(runtime_ids):
+                  try:
+                      udid = subprocess.check_output(
+                          ["xcrun", "simctl", "create", name, device_type, candidate],
+                          text=True, stderr=subprocess.STDOUT,
+                      ).strip()
+                      rt = candidate
+                      break
+                  except subprocess.CalledProcessError as error:
+                      print(f"simctl create failed on {candidate} ({error.returncode}), trying next")
+              if not udid:
+                  sys.exit("could not create simulator on any runtime")
+              print(f"Created simulator '{name}' {udid} on {rt}")
+
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SIM_UDID={udid}\n")
+              f.write(f"SIM_RUNTIME={rt}\n")
+          PY
+
+      - name: Boot simulator
+        run: |
+          set -euo pipefail
+          xcrun simctl boot "$SIM_UDID" || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          # Аккуратный статус-бар на снимках (время, полная батарея).
+          xcrun simctl status_bar "$SIM_UDID" override \
+            --time "9:41" \
+            --batteryState charged --batteryLevel 100 \
+            --wifiBars 3 --cellularBars 4 || true
+
+      - name: Build app for simulator
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project WordHelper.xcodeproj \
+            -scheme WordHelper \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath "$PWD/build-ci" \
+            -quiet \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+          test -d "build-ci/Build/Products/Debug-iphonesimulator/WordHelper.app"
+
+      - name: Install and capture screenshots
+        run: |
+          set -euo pipefail
+          APP="build-ci/Build/Products/Debug-iphonesimulator/WordHelper.app"
+          BUNDLE_ID="com.tahoe.wordhelper"
+          xcrun simctl install "$SIM_UDID" "$APP"
+          mkdir -p artifacts
+          for word in run fly x counterproductive a; do
+            echo "::group::screenshot $word"
+            xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+            # `-seedWord` читается ContentView под #if DEBUG (сборка Debug выше):
+            # слово попадает в поле без набора клавиатурой.
+            xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord "$word"
+            # Даём SwiftUI отрисовать список и прижатие к полю (здесь, в отличие
+            # от тестов, фиксированная пауза допустима и достаточна).
+            sleep 1.5
+            xcrun simctl io "$SIM_UDID" screenshot "artifacts/$word.png"
+            sips -g pixelWidth -g pixelHeight "artifacts/$word.png" | tail -2
+            echo "::endgroup::"
+          done
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Shutdown simulators
+        if: always()
+        run: xcrun simctl shutdown all || true
