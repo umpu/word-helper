@@ -147,7 +147,9 @@ struct ContentView: View {
     }
 
     private func matches(_ entries: [Entry]) -> some View {
-        let total = entries.reduce(0) { $0 + $1.translations.count }
+        let total = entries.reduce(0) {
+            $0 + uniqueTranslations($1.translations).count
+        }
         return VStack(alignment: .leading, spacing: 0) {
             Text("переводов: \(total)")
                 .font(.system(size: 15, design: .rounded))
@@ -158,7 +160,7 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(entries) { entry in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.translations.joined(separator: ", "))
+                            Text(uniqueTranslations(entry.translations).joined(separator: ", "))
                                 .font(.system(size: 24, weight: .regular, design: .rounded))
                                 .foregroundColor(.white)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -218,6 +220,43 @@ struct ContentView: View {
             parts.append(entry.sense)
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// Убирает повторы переводов внутри одного блока, сохраняя порядок первого
+    /// появления. Формы слов не склеиваются: «муха» и «мухи» остаются разными.
+    private func uniqueTranslations(_ translations: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for translation in translations {
+            let key = translationKey(translation)
+            if seen.insert(key).inserted {
+                result.append(translation)
+            }
+        }
+        return result
+    }
+
+    /// Ключ сравнения: trim, нижний регистр, одиночные пробелы, без финальной
+    /// пунктуации. Дополнительно убираются комбинируемые знаки ударения:
+    /// «му́ха» и «муха» — один и тот же перевод, а не разные формы.
+    private func translationKey(_ translation: String) -> String {
+        var key = translation
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        key = key.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+
+        var scalars = String.UnicodeScalarView()
+        for scalar in key.unicodeScalars
+        where !(0x0300...0x036F).contains(scalar.value) {
+            scalars.append(scalar)
+        }
+        key = String(scalars)
+
+        while let last = key.unicodeScalars.last,
+              CharacterSet.punctuationCharacters.contains(last) {
+            key.unicodeScalars.removeLast()
+        }
+        return key.trimmingCharacters(in: .whitespaces)
     }
 
     private func append(_ text: String) {
