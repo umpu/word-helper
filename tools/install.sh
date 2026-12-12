@@ -11,9 +11,14 @@
 # если туннель не был поднят заранее — теперь это делается явно.
 #
 # Использование:
-#   tools/install.sh                # UDID из переменной UDID или автоопределение
-#   UDID=<udid> tools/install.sh    # явно указать устройство
-#   tools/install.sh <udid>         # то же самое, аргументом
+#   tools/install.sh                      # автоопределение (ровно одно устройство)
+#   DEVICE=<identifier> tools/install.sh  # явно указать устройство
+#   tools/install.sh <identifier>         # то же самое, аргументом
+#   UDID=<identifier> tools/install.sh    # старое имя переменной, тоже работает
+#
+# Важно: `--device` в devicectl ждёт именно `identifier` устройства
+# (например 309D8045-…), а не hardwareProperties.udid. Поэтому по умолчанию
+# используется identifier; hardwareProperties.udid — только если identifier пуст.
 set -euo pipefail
 
 # Корень репозитория — относительно самого скрипта, без Desktop-путей.
@@ -34,48 +39,73 @@ command -v xcodebuild >/dev/null 2>&1 || die "xcodebuild не найден. Ус
 command -v xcrun >/dev/null 2>&1      || die "xcrun не найден. Установлен ли Xcode?"
 [ -d "$PROJECT_DIR/$PROJECT" ]        || die "Не найден проект: $PROJECT_DIR/$PROJECT"
 
-# --- UDID: аргумент, переменная окружения или автоопределение --------------
-UDID="${1:-${UDID:-}}"
+# --- UDID/DEVICE: аргумент, переменная окружения или автоопределение --------
+# Приоритет значения для `devicectl --device` — `identifier` устройства;
+# hardwareProperties.udid используется только как резерв, если identifier пуст.
+UDID="${1:-${DEVICE:-${UDID:-}}}"
 
 if [ -z "$UDID" ]; then
-  log "UDID не задан — ищу подключённый iPhone..."
+  log "Устройство не задано — ищу подключённый iPhone..."
   DEV_JSON="$(mktemp -t devicectl.XXXXXX)"
   trap 'rm -f "$DEV_JSON"' EXIT
   xcrun devicectl list devices --json-output "$DEV_JSON" >/dev/null 2>&1 \
     || die "devicectl не смог получить список устройств. Подключите iPhone и повторите."
 
-  UDID="$(python3 - "$DEV_JSON" <<'PY'
+  # Возвращает "ONE\t<identifier>", если устройство ровно одно, иначе
+  # "MANY" + строки "DEV\t<identifier>\t<name>\t<state>\t<model>".
+  DETECT="$(python3 - "$DEV_JSON" <<'PY'
 import json, sys
 try:
     data = json.load(open(sys.argv[1]))
 except Exception:
-    sys.exit(1)
-rows = []
+    sys.exit(2)
+devs = []
 for dev in (data.get("result") or {}).get("devices") or []:
     hw = dev.get("hardwareProperties") or {}
     dp = dev.get("deviceProperties") or {}
     cp = dev.get("connectionProperties") or {}
-    udid = hw.get("udid") or dev.get("identifier") or ""
-    if not udid:
+    ident = dev.get("identifier") or hw.get("udid") or ""
+    if not ident:
         continue
-    rows.append((0 if hw.get("deviceType") == "iPhone" else 1,
-                 0 if cp.get("pairingState") == "paired" else 1,
-                 0 if dp.get("bootState") == "booted" else 1,
-                 str(udid)))
-rows.sort()
-if rows:
-    print(rows[0][3])
+    name = dp.get("name") or hw.get("name") or "?"
+    state = cp.get("tunnelState") or cp.get("pairingState") \
+            or dev.get("visibilityState") or "?"
+    model = dp.get("marketingName") or hw.get("marketingName") or "?"
+    devs.append((str(ident), str(name), str(state), str(model)))
+if not devs:
+    sys.exit(1)
+if len(devs) == 1:
+    print("ONE\t" + devs[0][0])
+else:
+    print("MANY")
+    for ident, name, state, model in devs:
+        print("\t".join(["DEV", ident, name, state, model]))
 PY
 )" || true
 
-  [ -n "$UDID" ] || die "iPhone не найден. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру, либо задайте UDID=<udid>."
+  case "$DETECT" in
+    ONE$'\t'*)
+      UDID="${DETECT#ONE$'\t'}"
+      ;;
+    MANY*)
+      printf '\033[1;31m✗ Найдено несколько устройств. Укажите нужное явно:\033[0m\n' >&2
+      printf '  %-40s %-12s %s\n' IDENTIFIER STATE MODEL >&2
+      while IFS=$'\t' read -r tag ident name state model; do
+        [ "$tag" = "DEV" ] || continue
+        printf '  %-40s %-12s %s (%s)\n' "$ident" "$state" "$model" "$name" >&2
+      done < <(printf '%s\n' "$DETECT")
+      die "Запустите: DEVICE=<identifier> tools/install.sh"
+      ;;
+  esac
+
+  [ -n "$UDID" ] || die "iPhone не найден. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру, либо задайте DEVICE=<identifier>."
   ok "Устройство определено автоматически: $UDID"
 else
-  log "Использую UDID: $UDID"
+  log "Использую устройство: $UDID"
 fi
 
 # --- 1. Проверка устройства ------------------------------------------------
-log "Проверяю, что iPhone $UDID подключён..."
+log "Проверяю, что устройство $UDID подключено..."
 DEV_JSON="$(mktemp -t devicectl.XXXXXX)"
 trap 'rm -f "$DEV_JSON"' EXIT
 xcrun devicectl list devices --json-output "$DEV_JSON" >/dev/null 2>&1 \
@@ -83,18 +113,21 @@ xcrun devicectl list devices --json-output "$DEV_JSON" >/dev/null 2>&1 \
 
 DEV_INFO="$(python3 - "$DEV_JSON" "$UDID" <<'PY'
 import json, sys
-path, udid = sys.argv[1], sys.argv[2]
+path, want = sys.argv[1], sys.argv[2].upper()
 data = json.load(open(path))
 for dev in data.get("result", {}).get("devices", []):
     hw = dev.get("hardwareProperties", {})
-    if hw.get("udid", "").upper() == udid.upper():
+    ident = str(dev.get("identifier") or "").upper()
+    udid = str(hw.get("udid") or "").upper()
+    if want in (ident, udid):
         conn = dev.get("connectionProperties", {}).get("tunnelState", "unknown")
         boot = dev.get("deviceProperties", {}).get("bootState", "unknown")
-        print(f"{hw.get('marketingName','?')} | tunnel={conn} | boot={boot}")
+        model = dev.get("deviceProperties", {}).get("marketingName") or hw.get("marketingName", "?")
+        print(f"{model} | tunnel={conn} | boot={boot}")
         sys.exit(0)
 sys.exit(1)
 PY
-)" || die "iPhone с UDID $UDID не найден. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру."
+)" || die "Устройство $UDID не найдено. Включите телефон в той же Wi-Fi-сети, что и Mac (или подключите кабелем), разблокируйте и доверьте компьютеру."
 ok "Устройство найдено: $DEV_INFO"
 
 # bootState в `list devices` часто nil до первого подключения (туннеля),
