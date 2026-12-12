@@ -41,9 +41,35 @@ final class DictionaryStressTests: XCTestCase {
             }
         }
         let elapsed = Date().timeIntervalSince(start)
-        print("stress: \(queries.count) queries, \(withMatches) with matches, \(elapsed)s")
+        let perQuery = elapsed / Double(queries.count) * 1000
+        print(String(
+            format: "stress: %d queries, %d with matches, %.3fs total, %.3f ms/query",
+            queries.count, withMatches, elapsed, perQuery
+        ))
         XCTAssertGreaterThan(withMatches, 0, "at least some short queries must yield matches")
-        XCTAssertLessThan(elapsed, 60, "stress pass must stay fast")
+        // Критерий: 707 запросов ≤ 15 с (в среднем ≤ 20 мс на запрос).
+        XCTAssertLessThan(elapsed, 15, "707 queries must finish under 15s")
+        XCTAssertLessThan(perQuery, 20, "average query must stay under 20ms")
+    }
+
+    /// Честный пер-словный замер через `DictionaryStore` (не SQL в обход
+    /// стора и не длительность CI-шага). Печатает фактические числа, чтобы
+    /// в логе прогона было видно, сколько стоит реальный поиск.
+    func testPerWordLatency() {
+        let store = DictionaryStore()
+        let words = ["a", "h", "run", "bank", "counterproductive"]
+        let iterations = 100
+
+        // Прогрев: открытие БД, первый заход в NLTagger/кэши локали.
+        for word in words { _ = store.search(word) }
+
+        for word in words {
+            let start = Date()
+            for _ in 0..<iterations { _ = store.search(word) }
+            let perQuery = Date().timeIntervalSince(start) / Double(iterations) * 1000
+            print(String(format: "latency %-20@ %.3f ms/query", word, perQuery))
+            XCTAssertLessThan(perQuery, 20, "'\(word)' must stay under 20ms/query")
+        }
     }
 
     /// Одиночные буквы и известное слово дают блоки перевода.
