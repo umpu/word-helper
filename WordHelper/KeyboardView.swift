@@ -32,14 +32,19 @@ struct KeyboardView: View {
 
     /// Зазор между клавишами. Не меняется: 5 pt по горизонтали.
     private let spacing: CGFloat = 5
-    /// Поля третьего ряда (`z…m`): 10 (боковое поле, как было) + 26, как было.
-    /// Этот ряд остаётся с полями и по центру — так и задумано.
-    private let thirdRowInset: CGFloat = 36
-    /// Доля ширины нижней строки, которую занимает пробел. Остаток (0.4·W)
-    /// делится поровну между `⌫` и `×`, чтобы они дошли до краёв экрана.
-    private let spaceShare: CGFloat = 0.6
     /// Запас поверх safe area снизу.
     private let bottomExtra: CGFloat = 10
+
+    /// Три нижних ряда стоят на общей 9-колоночной сетке. Ширина одной
+    /// колонки: `cw = (W − spacing·8) / 9`. Клавиша в одну колонку занимает
+    /// `cw`, в k колонок — `k·cw + (k−1)·spacing`.
+    private let columnCount: CGFloat = 9
+    private var columnWidth: CGFloat {
+        (width - spacing * (columnCount - 1)) / columnCount
+    }
+    private func groupWidth(columns: CGFloat) -> CGFloat {
+        columns * columnWidth + (columns - 1) * spacing
+    }
 
     @State private var feedback = KeyFeedback()
     /// Ширина, реально предложенная клавиатуре (полная ширина экрана, т.к.
@@ -60,9 +65,12 @@ struct KeyboardView: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            letterRow(rows[0], inset: 0)
-            letterRow(rows[1], inset: 0)
-            letterRow(rows[2], inset: thirdRowInset)
+            // Верхний ряд — 10 клавиш на всю ширину (на одну колонку плотнее).
+            letterRow(rows[0], keyWidth: (width - spacing * 9) / 10)
+            // Ряд 2 — 9 клавиш по одной колонке, колонки 1–9.
+            letterRow(rows[1], keyWidth: columnWidth)
+            // Ряд 3 — 7 клавиш по одной колонке, начиная с колонки 2.
+            letterRow(rows[2], keyWidth: columnWidth, inset: columnWidth + spacing)
             actionRow
         }
         .padding(.top, 8)
@@ -71,21 +79,23 @@ struct KeyboardView: View {
         .background(
             GeometryReader { geo in
                 Color.clear
-                    .onAppear { measuredWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { measuredWidth = $0 }
+                    .onAppear {
+                        measuredWidth = geo.size.width
+                        logGrid()
+                    }
+                    .onChange(of: geo.size.width) {
+                        measuredWidth = $0
+                        logGrid()
+                    }
             }
         )
         .onAppear { feedback.prepare() }
     }
 
-    /// Ряд букв. Первый и второй ряды идут без полей (`inset == 0`): крайние
-    /// клавиши начинаются ровно у x = 0 и заканчиваются на x = width. Ширина
-    /// клавиши считается из доступной ширины: `(available − spacing·(n−1)) / n`.
-    private func letterRow(_ letters: [String], inset: CGFloat) -> some View {
-        let count = CGFloat(letters.count)
-        let available = width - inset * 2
-        let keyWidth = (available - spacing * (count - 1)) / count
-        return HStack(spacing: spacing) {
+    /// Ряд букв с заданной шириной клавиши. `inset` — одинаковое поле слева и
+    /// справа (для ряда `z…m` оно равно одной колонке плюс зазор).
+    private func letterRow(_ letters: [String], keyWidth: CGFloat, inset: CGFloat = 0) -> some View {
+        HStack(spacing: spacing) {
             ForEach(letters, id: \.self) { letter in
                 letterKey(letter, width: keyWidth)
             }
@@ -93,17 +103,51 @@ struct KeyboardView: View {
         .padding(.horizontal, inset)
     }
 
-    /// Нижняя служебная строка: `⌫` от левого края, `×` до правого, пробел
-    /// широкий между ними. Оставшаяся после пробела ширина делится поровну
-    /// между `⌫` и `×` (пропорционально 20/60/20 всей строки).
+    /// Нижняя служебная строка на той же 9-колоночной сетке:
+    /// `⌫` — 2 колонки, пробел — 5 колонок, `×` — 2 колонки (2+5+2 = 9).
     private var actionRow: some View {
-        let sideWidth = (width - spacing * 2) * (1 - spaceShare) / 2
-        return HStack(spacing: spacing) {
-            actionKey("⌫", width: sideWidth, sound: 1155, action: onBackspace)
-            actionKey("пробел", width: nil, action: onSpace)
-            actionKey("×", width: sideWidth, sound: 1155, action: onClear)
+        HStack(spacing: spacing) {
+            actionKey("⌫", width: groupWidth(columns: 2), sound: 1155, action: onBackspace)
+            actionKey("пробел", width: groupWidth(columns: 5), action: onSpace)
+            actionKey("×", width: groupWidth(columns: 2), sound: 1155, action: onClear)
         }
     }
+
+    #if DEBUG
+    /// Печатает фактические левый/правый края клавиш, чтобы проверить сетку
+    /// числами: `z.left == s.left`, `m.right == k.right`, ширины `⌫`/`×`/пробела.
+    private func logGrid() {
+        let cw = columnWidth
+        let g = spacing
+        func left(_ column: CGFloat) -> CGFloat { column * (cw + g) }
+        func right(_ column: CGFloat, span: CGFloat) -> CGFloat { left(column) + span * cw + (span - 1) * g }
+
+        let a = (left: left(0), right: right(0, span: 1))
+        let s = (left: left(1), right: right(1, span: 1))
+        let z = (left: left(1), right: right(1, span: 1))
+        let k = (left: left(7), right: right(7, span: 1))
+        let l = (left: left(8), right: right(8, span: 1))
+        let m = (left: left(7), right: right(7, span: 1))
+        let del = (left: left(0), right: right(0, span: 2))
+        let space = (left: left(2), right: right(2, span: 5))
+        let clear = (left: left(7), right: right(7, span: 2))
+
+        func pt(_ value: CGFloat) -> String { String(format: "%.2f", value) }
+        print("""
+        [KeyboardView] W=\(pt(width)) cw=\(pt(cw)) spacing=\(pt(g))
+          key   left     right    width
+          a     \(pt(a.left))   \(pt(a.right))   \(pt(a.right - a.left))
+          s     \(pt(s.left))   \(pt(s.right))   \(pt(s.right - s.left))
+          z     \(pt(z.left))   \(pt(z.right))   \(pt(z.right - z.left))
+          k     \(pt(k.left))   \(pt(k.right))   \(pt(k.right - k.left))
+          l     \(pt(l.left))   \(pt(l.right))   \(pt(l.right - l.left))
+          m     \(pt(m.left))   \(pt(m.right))   \(pt(m.right - m.left))
+          ⌫     \(pt(del.left))   \(pt(del.right))   \(pt(del.right - del.left))
+          space \(pt(space.left))  \(pt(space.right))  \(pt(space.right - space.left))
+          ×     \(pt(clear.left))   \(pt(clear.right))   \(pt(clear.right - clear.left))
+        """)
+    }
+    #endif
 
     /// Один путь нажатия: звук + виброотклик + действие.
     /// `sound` — 1104 для обычных клавиш, 1155 для удаления (⌫ и ×).
