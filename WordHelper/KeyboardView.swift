@@ -10,12 +10,13 @@ final class KeyFeedback {
         selection.prepare()
     }
 
-    func tap() {
-        // Клик системной клавиатуры. ID 1104 не документирован Apple: это
-        // внутренний номер системного звука, он может измениться в любой
-        // версии iOS. Публичного API «не звучать в беззвучном режиме» для
-        // AudioServicesPlaySystemSound нет, поэтому звук звучит и там.
-        AudioServicesPlaySystemSound(1104)
+    /// Звук нажатия. ID системных звуков не документированы Apple: 1104 — клик
+    /// системной клавиатуры, 1155 — звук удаления. Это внутренние номера, они
+    /// могут измениться в любой версии iOS. Публичного API «не звучать в
+    /// беззвучном режиме» для AudioServicesPlaySystemSound нет, поэтому звук
+    /// звучит и там. Вибрация (selectionChanged) общая для всех клавиш.
+    func tap(sound: SystemSoundID = 1104) {
+        AudioServicesPlaySystemSound(sound)
         selection.selectionChanged()
         selection.prepare()
     }
@@ -53,9 +54,9 @@ struct KeyboardView: View {
                 .padding(.horizontal, index == 2 ? 26 : 0)
             }
             HStack(spacing: 5) {
-                actionKey("⌫", width: 64, action: onBackspace)
+                actionKey("⌫", width: 64, sound: 1155, action: onBackspace)
                 actionKey("пробел", width: nil, action: onSpace)
-                actionKey("×", width: 64, action: onClear)
+                actionKey("×", width: 64, sound: 1155, action: onClear)
             }
         }
         .padding(.horizontal, sideInset)
@@ -65,8 +66,9 @@ struct KeyboardView: View {
     }
 
     /// Один путь нажатия: звук + виброотклик + действие.
-    private func fire(_ action: () -> Void) {
-        feedback.tap()
+    /// `sound` — 1104 для обычных клавиш, 1155 для удаления (⌫ и ×).
+    private func fire(_ sound: SystemSoundID = 1104, _ action: () -> Void) {
+        feedback.tap(sound: sound)
         action()
     }
 
@@ -88,10 +90,11 @@ struct KeyboardView: View {
     private func actionKey(
         _ title: String,
         width: CGFloat?,
+        sound: SystemSoundID = 1104,
         action: @escaping () -> Void
     ) -> some View {
         Button {
-            fire(action)
+            fire(sound, action)
         } label: {
             Text(title)
                 .font(.system(size: 20, weight: .medium, design: .rounded))
