@@ -14,6 +14,7 @@
 		1A0000000000000000000005 /* dict.sqlite in Resources */ = {isa = PBXBuildFile; fileRef = 1B0000000000000000000006 /* dict.sqlite */; };
 		1A0000000000000000000006 /* libsqlite3.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 1B0000000000000000000007 /* libsqlite3.tbd */; };
 		1A0000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1B0000000000000000000008 /* Assets.xcassets */; };
+		1A0000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1B0000000000000000000009 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,6 +26,7 @@
 		1B0000000000000000000006 /* dict.sqlite */ = {isa = PBXFileReference; lastKnownFileType = file; path = dict.sqlite; sourceTree = "<group>"; };
 		1B0000000000000000000007 /* libsqlite3.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libsqlite3.tbd; path = usr/lib/libsqlite3.tbd; sourceTree = SDKROOT; };
 		1B0000000000000000000008 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		1B0000000000000000000009 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -57,6 +59,7 @@
 				1B0000000000000000000004 /* KeyboardView.swift */,
 				1B0000000000000000000005 /* DictionaryStore.swift */,
 				1B0000000000000000000008 /* Assets.xcassets */,
+				1B0000000000000000000009 /* PrivacyInfo.xcprivacy */,
 			);
 			path = WordHelper;
 			sourceTree = "<group>";
@@ -145,6 +148,7 @@
 			files = (
 				1A0000000000000000000005 /* dict.sqlite in Resources */,
 				1A0000000000000000000007 /* Assets.xcassets in Resources */,
+				1A0000000000000000000008 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

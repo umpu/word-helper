@@ -5,6 +5,30 @@ struct ContentView: View {
     @State private var query = ""
     @State private var result: SearchResult = .empty
 
+    init() {
+        let store = DictionaryStore()
+        _store = StateObject(wrappedValue: store)
+        #if DEBUG
+        // Только для скриншотов и отладки: `-seedWord run` или WORDHELPER_SEED=run.
+        // В Release сборке аргумент игнорируется.
+        if let seed = Self.seedArgument(), !seed.isEmpty {
+            _query = State(initialValue: seed)
+            _result = State(initialValue: store.search(seed))
+        }
+        #endif
+    }
+
+    #if DEBUG
+    private static func seedArgument() -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-seedWord"),
+           arguments.index(after: index) < arguments.endIndex {
+            return arguments[arguments.index(after: index)]
+        }
+        return ProcessInfo.processInfo.environment["WORDHELPER_SEED"]
+    }
+    #endif
+
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
