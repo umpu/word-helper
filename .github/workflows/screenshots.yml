@@ -171,17 +171,40 @@ jobs:
           OUT="artifacts/${{ matrix.slug }}"
           xcrun simctl install "$SIM_UDID" "$APP"
           mkdir -p "$OUT"
+          # Ждём не «N секунд», а фактическую отрисовку: Debug-сборка печатает
+          # `[KeyboardView] W=…` из onAppear, когда клавиатура уже в иерархии.
+          # Фиксированная пауза 2 с изредка ловила пусковой белый экран
+          # (SpringBoard на загруженном раннере подтормаживает).
+          capture() {
+            local word="$1" out="$2"
+            local log="$RUNNER_TEMP/launch-$word.log"
+            : > "$log"
+            xcrun simctl launch --console-pty "$SIM_UDID" "$BUNDLE_ID" -seedWord "$word" >"$log" 2>&1 &
+            local attach=$!
+            local i
+            for i in $(seq 1 80); do
+              grep -q '\[KeyboardView\] W=' "$log" && break
+              sleep 0.25
+            done
+            if ! grep -q '\[KeyboardView\] W=' "$log"; then
+              echo "::error::app did not render '$word' within 20 s" >&2
+              cat "$log" >&2
+              kill "$attach" 2>/dev/null || true
+              return 1
+            fi
+            # 1.5 с после появления клавиатуры — чтобы SwiftUI дорисовал список
+            # и прижал его к полю (в пределах требуемых 1.5–2 с).
+            sleep 1.5
+            xcrun simctl io "$SIM_UDID" screenshot "$out"
+            kill "$attach" 2>/dev/null || true
+          }
           # `run` — много блоков; `fly` — два блока с нумерацией; `x` — короткий
           # результат (левый край); `counterproductive` — длинное слово, не
           # должно расползаться. `-seedWord` читается ContentView под #if DEBUG.
           for word in run fly x counterproductive; do
             echo "::group::$word → $OUT/$word.png"
             xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-            xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord "$word"
-            # SwiftUI успевает отрисовать список и прижать его к полю; 2 с —
-            # верхняя граница из требуемых 1.5–2 с.
-            sleep 2
-            xcrun simctl io "$SIM_UDID" screenshot "$OUT/$word.png"
+            capture "$word" "$OUT/$word.png"
             sips -g pixelWidth -g pixelHeight "$OUT/$word.png" | tail -2
             echo "::endgroup::"
           done
