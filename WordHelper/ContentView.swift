@@ -148,7 +148,7 @@ struct ContentView: View {
                                         query = word
                                         result = store.search(word)
                                     } label: {
-                                        Text(word)
+                                        Text(word.displayHeadword)
                                             .font(.system(size: 24, design: .rounded))
                                             .foregroundColor(.white)
                                             .multilineTextAlignment(.leading)

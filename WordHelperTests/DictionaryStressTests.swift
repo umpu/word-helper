@@ -66,6 +66,42 @@ final class DictionaryStressTests: XCTestCase {
         XCTAssertTrue(result.contains("бег."))
     }
 
+    /// Регистр запроса не влияет на поиск: `h` и `H` дают одну и ту же выдачу.
+    func testSearchIgnoresCaseOfQuery() {
+        let store = DictionaryStore()
+        for lower in ["h", "ha", "hair-dresser"] {
+            let upper = lower.uppercased()
+            XCTAssertEqual(
+                Self.describe(store.search(lower)),
+                Self.describe(store.search(upper)),
+                "'\(lower)' and '\(upper)' must return the same result"
+            )
+        }
+        // `h` — префикс, выдающий подсказки; `H-bomb` и `ha` в первой
+        // двадцатке, а `hair-dresser` находится по своему префиксу.
+        if case .suggestions(let words) = store.search("h") {
+            XCTAssertTrue(words.contains("H-bomb"))
+            XCTAssertTrue(words.contains("ha"))
+        } else {
+            XCTFail("'h' must return suggestions")
+        }
+        XCTAssertEqual(
+            Self.describe(store.search("hair")),
+            Self.describe(store.search("HAIR"))
+        )
+    }
+
+    /// Капитализация — только представление: первая буква вверх, остальные
+    /// символы как есть (`iPhone` → `IPhone`, а не `Iphone`; `H-bomb` не
+    /// меняется).
+    func testDisplayHeadwordCapitalizesFirstLetterOnly() {
+        XCTAssertEqual("h-bomb".displayHeadword, "H-bomb")
+        XCTAssertEqual("H-bomb".displayHeadword, "H-bomb")
+        XCTAssertEqual("iPhone".displayHeadword, "IPhone")
+        XCTAssertEqual("hair-dresser".displayHeadword, "Hair-dresser")
+        XCTAssertEqual("".displayHeadword, "")
+    }
+
     // Копия логики `ContentView.translationKey`/`uniqueTranslations`, чтобы
     // прогнать тот же путь обработки строк, что и в падении.
     private static func deduplicate(_ translations: [String]) -> [String] {
@@ -76,6 +112,21 @@ final class DictionaryStressTests: XCTestCase {
             if seen.insert(key).inserted { out.append(translation) }
         }
         return out
+    }
+
+    /// Сравнимое описание результата поиска для проверки регистра запроса.
+    private static func describe(_ result: SearchResult) -> String {
+        switch result {
+        case .empty:
+            return "empty"
+        case .suggestions(let words):
+            return "suggestions:" + words.joined(separator: "|")
+        case .matches(let entries):
+            let described = entries.map {
+                "\($0.id):\($0.headword):\($0.pos):\($0.sense):\($0.translations.joined(separator: "|"))"
+            }
+            return "matches:" + described.joined(separator: ";")
+        }
     }
 
     private static func translationKey(_ translation: String) -> String {
