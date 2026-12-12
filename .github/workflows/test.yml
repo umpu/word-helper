@@ -132,17 +132,20 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, os, subprocess, sys
+          import json, os, re, subprocess, sys
 
           def simctl_json(*args):
               out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
               return json.loads(out)
 
-          runtimes = [
+          ios = [
               r for r in simctl_json("list", "runtimes", "--json")["runtimes"]
               if r.get("isAvailable")
               and r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS")
           ]
+          # Базовый runtime-id, без составного суффикса устройства.
+          base = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(-\d+)?$")
+          runtimes = [r for r in ios if base.match(r["identifier"])] or ios
           if not runtimes:
               sys.exit("no available iOS runtime")
           runtimes.sort(key=lambda r: tuple(
@@ -168,10 +171,20 @@ jobs:
               iphone = next(
                   d["identifier"] for d in devicetypes if "iPhone" in d["identifier"]
               )
-              rt = rids[-1]
-              udid = subprocess.check_output(
-                  ["xcrun", "simctl", "create", "WH stress", iphone, rt], text=True
-              ).strip()
+              udid = None
+              rt = None
+              for candidate in reversed(rids):
+                  try:
+                      udid = subprocess.check_output(
+                          ["xcrun", "simctl", "create", "WH stress", iphone, candidate],
+                          text=True, stderr=subprocess.STDOUT,
+                      ).strip()
+                      rt = candidate
+                      break
+                  except subprocess.CalledProcessError as error:
+                      print(f"simctl create failed on {candidate} ({error.returncode}), trying next")
+              if not udid:
+                  sys.exit("could not create simulator on any runtime")
               print(f"Created simulator 'WH stress' {udid} ({iphone}) on {rt}")
 
           with open(os.environ["GITHUB_ENV"], "a") as f:

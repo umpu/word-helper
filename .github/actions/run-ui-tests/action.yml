@@ -37,7 +37,7 @@ runs:
       run: |
         set -euo pipefail
         python3 - "${{ inputs.device_type }}" <<'PY'
-        import json, os, subprocess, sys
+        import json, os, re, subprocess, sys
 
         device_type = sys.argv[1]
 
@@ -45,11 +45,17 @@ runs:
             out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
             return json.loads(out)
 
-        runtimes = [
+        ios = [
             r for r in simctl_json("list", "runtimes", "--json")["runtimes"]
             if r.get("isAvailable")
             and r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS")
         ]
+        # На Xcode 27 в списке есть составные runtime-id вида
+        # `...iOS-27-2-iPhone19-4`; создать на них устройство нельзя (exit 147).
+        # Берём базовый идентификатор `...iOS-<major>-<minor>`; если базового
+        # нет — откатываемся на все доступные iOS-рантаймы.
+        base = re.compile(r"^com\.apple\.CoreSimulator\.SimRuntime\.iOS-\d+(-\d+)?$")
+        runtimes = [r for r in ios if base.match(r["identifier"])] or ios
         if not runtimes:
             sys.exit("no available iOS runtime")
         runtimes.sort(key=lambda r: tuple(
@@ -74,11 +80,24 @@ runs:
             udid, rt, name = chosen
             print(f"Selected existing simulator '{name}' {udid} on {rt}")
         else:
-            rt = runtime_ids[-1]
+            # Пробуем создать на базовых рантаймах от нового к старому: если
+            # конкретная пара (тип, рантайм) несовместима — simctl вернёт ошибку,
+            # пробуем следующий.
             name = "WH " + device_type.rsplit(".", 1)[-1]
-            udid = subprocess.check_output(
-                ["xcrun", "simctl", "create", name, device_type, rt], text=True
-            ).strip()
+            udid = None
+            rt = None
+            for candidate in reversed(runtime_ids):
+                try:
+                    udid = subprocess.check_output(
+                        ["xcrun", "simctl", "create", name, device_type, candidate],
+                        text=True, stderr=subprocess.STDOUT,
+                    ).strip()
+                    rt = candidate
+                    break
+                except subprocess.CalledProcessError as error:
+                    print(f"simctl create failed on {candidate} ({error.returncode}), trying next")
+            if not udid:
+                sys.exit("could not create simulator on any runtime")
             print(f"Created simulator '{name}' {udid} on {rt}")
 
         with open(os.environ["GITHUB_ENV"], "a") as f:
