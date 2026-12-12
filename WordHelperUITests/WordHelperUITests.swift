@@ -257,10 +257,13 @@ final class WordHelperUITests: XCTestCase {
         try tapKeys(app, "run")
         XCTAssertTrue(waitForDisplay(app, text: "run"), "display must show 'run'")
 
-        let header = app.staticTexts
-            .matching(NSPredicate(format: "label BEGINSWITH %@", "переводов:"))
+        // Раньше проверяли заголовок «переводов:», но счётчик убран из UI
+        // (коммит «drop translations counter»). Блоки помечены стабильным
+        // `resultBlock_<index>`, поэтому ждём именно блок, а не счётчик.
+        let block = app.descendants(matching: .any)
+            .matching(identifier: "resultBlock_0")
             .firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout: uiTimeout), "expected ≥ 1 translation block for 'run'")
+        XCTAssertTrue(block.waitForExistence(timeout: uiTimeout), "expected ≥ 1 translation block for 'run'")
         XCTAssertFalse(app.staticTexts["нет совпадений"].exists)
         app.terminate()
     }
