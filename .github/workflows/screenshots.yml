@@ -166,10 +166,13 @@ jobs:
           BUNDLE_ID="com.tahoe.wordhelper"
           for appearance in light dark; do
             echo "::group::theme $appearance"
-            xcrun simctl ui "$SIM_UDID" appearance "$appearance"
             xcrun simctl terminate "$SIM_UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+            xcrun simctl ui "$SIM_UDID" appearance "$appearance"
             xcrun simctl launch "$SIM_UDID" "$BUNDLE_ID" -seedWord run
-            sleep 1.5
+            # Смена темы перерисовывает SpringBoard, а первый кадр приложения —
+            # пусковой экран. 3.5 с хватает, чтобы SwiftUI успел отрисовать
+            # контент, иначе снимок ловит белую/чёрную заставку.
+            sleep 3.5
             xcrun simctl io "$SIM_UDID" screenshot "artifacts/theme-$appearance.png"
             sips -g pixelWidth -g pixelHeight "artifacts/theme-$appearance.png" | tail -2
             echo "::endgroup::"
