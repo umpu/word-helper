@@ -325,6 +325,93 @@ final class WordHelperUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Выделение слова (возврат из фона) не должно двигать выдачу и поле:
+    /// подсветка меняет только цвет фона, а отступы заданы безусловно.
+    func testSelectionDoesNotShiftLayout() throws {
+        let app = launch("stern")
+        waitForReady(app)
+        let field = try field(app, expecting: "stern")
+        let block = app.descendants(matching: .any)
+            .matching(identifier: "resultBlock_0")
+            .firstMatch
+        XCTAssertTrue(block.waitForExistence(timeout: uiTimeout), "resultBlock_0 not found")
+
+        let fieldBefore = field.frame.minY
+        let blockBefore = block.frame.minY
+        print("LAYOUT before: blockY=\(blockBefore) fieldY=\(fieldBefore)")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            wait { app.state == .runningBackground || app.state == .runningBackgroundSuspended },
+            "app must reach background before being activated again"
+        )
+        app.activate()
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: uiTimeout),
+            "app must return to foreground"
+        )
+        XCTAssertTrue(
+            wait { self.display(app).value as? String == "selected" },
+            "word must be marked selected after returning from background"
+        )
+
+        let fieldAfter = field.frame.minY
+        let blockAfter = block.frame.minY
+        print("LAYOUT after: blockY=\(blockAfter) fieldY=\(fieldAfter)")
+        XCTAssertEqual(fieldAfter, fieldBefore, accuracy: 1,
+                       "selection must not move the input field")
+        XCTAssertEqual(blockAfter, blockBefore, accuracy: 1,
+                       "selection must not move the first result block")
+        app.terminate()
+    }
+
+    /// Номера блоков: по порядку сверху вниз, единственный блок без номера.
+    func testResultNumbering() throws {
+        // Два блока: ближний к полю (нижний) — 1), следующий выше — 2).
+        let stern = launch("stern")
+        waitForReady(stern)
+        let bottom = stern.staticTexts["translation_0"]
+        let top = stern.staticTexts["translation_1"]
+        XCTAssertTrue(bottom.waitForExistence(timeout: uiTimeout), "stern: translation_0 not found")
+        XCTAssertTrue(top.waitForExistence(timeout: uiTimeout), "stern: translation_1 not found")
+        print("NUMBER stern: bottom='\(bottom.label)' top='\(top.label)'")
+        XCTAssertTrue(bottom.label.hasPrefix("1)\u{00A0}"), "bottom block must be numbered 1)")
+        XCTAssertTrue(top.label.hasPrefix("2)\u{00A0}"), "top block must be numbered 2)")
+        stern.terminate()
+
+        // Один блок: номера нет.
+        let single = launch("counterproductive")
+        waitForReady(single)
+        let only = single.staticTexts["translation_0"]
+        XCTAssertTrue(only.waitForExistence(timeout: uiTimeout), "counterproductive: no block")
+        print("NUMBER single='\(only.label)'")
+        XCTAssertFalse(only.label.hasPrefix("1)"), "single result must not be numbered")
+        single.terminate()
+
+        // Много блоков: 1) у поля, номера растут вверх, то есть сверху вниз
+        // убывают на единицу.
+        let many = launch("run")
+        waitForReady(many)
+        let numbered = many.staticTexts
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "translation_"))
+            .allElementsBoundByIndex
+            .filter(\.exists)
+            .sorted { $0.frame.minY < $1.frame.minY }
+        XCTAssertGreaterThanOrEqual(numbered.count, 2, "run: expected several numbered blocks")
+        let numbers = numbered.compactMap { element -> Int? in
+            let prefix = element.label.prefix { $0.isNumber }
+            return Int(prefix)
+        }
+        print("NUMBER run: \(numbered.map(\.label))")
+        XCTAssertEqual(numbers.count, numbered.count, "run: every block must start with a number")
+        if numbers.count >= 2 {
+            for pair in zip(numbers, numbers.dropFirst()) {
+                XCTAssertEqual(pair.1, pair.0 - 1, "run: numbers must decrease top to bottom")
+            }
+        }
+        many.terminate()
+    }
+
     // MARK: - Alignment
 
     /// Короткий перевод должен стоять у левого края и занимать ширину блока,

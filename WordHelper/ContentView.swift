@@ -72,7 +72,12 @@ struct ContentView: View {
     }
 
     private var display: some View {
-        HStack(alignment: .firstTextBaseline) {
+        // Выделение слова не должно двигать макет: отступы, скругление и
+        // внутренние поля заданы безусловно, поэтому кадр текста и высота
+        // строки одинаковы в выделенном и невыделенном состоянии. Меняется
+        // только цвет фона — он не участвует в раскладке.
+        let isHighlighted = isReplacing && !query.isEmpty
+        return HStack(alignment: .firstTextBaseline) {
             Text(query.isEmpty ? "введи слово" : query)
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .foregroundColor(query.isEmpty ? Color(white: 0.45) : .white)
@@ -85,10 +90,10 @@ struct ContentView: View {
                 .accessibilityIdentifier("inputDisplay")
                 // Видно снаружи, выделено ли слово: тест возврата из фона
                 // ждёт именно этого состояния, а не fixed sleep.
-                .accessibilityValue(isReplacing && !query.isEmpty ? "selected" : "")
-                .padding(.horizontal, isReplacing && !query.isEmpty ? 6 : 0)
-                .padding(.vertical, isReplacing && !query.isEmpty ? 2 : 0)
-                .background(isReplacing && !query.isEmpty
+                .accessibilityValue(isHighlighted ? "selected" : "")
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(isHighlighted
                             ? Color.accentColor.opacity(0.35)
                             : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -205,9 +210,17 @@ struct ContentView: View {
                                     let index = item.offset
                                     let entry = item.element
                                     VStack(alignment: .leading, spacing: 6) {
-                                        Text(uniqueTranslations(entry.translations).joined(separator: ", "))
+                                        Text(translationLabel(
+                                            index: index,
+                                            count: entries.count,
+                                            entry: entry
+                                        ))
                                             .font(.system(size: 24, weight: .regular, design: .rounded))
                                             .foregroundColor(.white)
+                                            // Только для UI-теста нумерации:
+                                            // подпись элемента — готовый
+                                            // текст блока вместе с номером.
+                                            .accessibilityIdentifier("translation_\(index)")
                                             // Прижимаем к левому краю блока, а не
                                             // к центру: иначе короткий перевод
                                             // визуально «висит» посреди экрана.
@@ -316,6 +329,17 @@ struct ContentView: View {
             parts.append(entry.sense)
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// Текст блока перевода с номером: 1) — блок, ближайший к полю ввода
+    /// (`entries[0]`, самый частый), следующие выше — 2), 3) и так далее.
+    /// Единственный результат остаётся без номера. Номер отделён неразрывным
+    /// пробелом.
+    private func translationLabel(index: Int, count: Int, entry: Entry) -> String {
+        // Скобка — обычный ASCII-символ в литерале, не часть интерполяции:
+        // `")"` стоит после `\(index + 1)`. Неразрывный пробел — U+00A0.
+        let prefix = count > 1 ? String(index + 1) + ")\u{00A0}" : ""
+        return prefix + uniqueTranslations(entry.translations).joined(separator: ", ")
     }
 
     /// Убирает повторы переводов внутри одного блока, сохраняя порядок первого
