@@ -10,8 +10,8 @@ OUTDIR defaults to ``tools/.cache`` (git-ignored). The build consumes
 ``OUTDIR/full.jsonl.gz``.
 
 Produces:
-  full.jsonl       rich records incl. examples
-  noex.jsonl       same minus examples
+  full.jsonl.gz    rich records incl. examples
+  noex.jsonl.gz    same minus examples (gzip-compressed JSONL)
   dict.sqlite      app schema: entries(id, headword_normalized, headword, pos,
                    translations_json, sense)
   stats.json       counters
@@ -72,8 +72,8 @@ def parse_entry(r):
 
 
 def main():
-    full_path = os.path.join(OUTDIR, "full.jsonl")
-    noex_path = os.path.join(OUTDIR, "noex.jsonl")
+    full_path = os.path.join(OUTDIR, "full.jsonl.gz")
+    noex_path = os.path.join(OUTDIR, "noex.jsonl.gz")
     db_path = os.path.join(OUTDIR, "dict.sqlite")
     for p in (full_path, noex_path, db_path):
         if os.path.exists(p):
@@ -104,8 +104,8 @@ def main():
     n_rows = 0
 
     batch = []
-    ffull = open(full_path, "w", encoding="utf-8")
-    fnoex = open(noex_path, "w", encoding="utf-8")
+    ffull = gzip.open(full_path, "wt", encoding="utf-8")
+    fnoex = gzip.open(noex_path, "wt", encoding="utf-8")
     try:
         with gzip.open(SRC, "rt", encoding="utf-8") as fh:
             for line in fh:
