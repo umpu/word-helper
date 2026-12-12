@@ -1,0 +1,99 @@
+name: test
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    name: UI tests (${{ matrix.os }} · Xcode ${{ matrix.xcode }} · ${{ matrix.device }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # 5 — ровно лимит одновременных macOS-джобов для публичного репозитория.
+      max-parallel: 5
+      matrix:
+        include:
+          # Свежий тулчейн: три размера экрана.
+          - os: xcode-27
+            xcode: "27.2"
+            device: "iPhone SE (3rd generation)"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation"
+          - os: xcode-27
+            xcode: "27.2"
+            device: "iPhone 12 mini"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini"
+          - os: xcode-27
+            xcode: "27.2"
+            device: "iPhone 16 Pro Max"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
+          # Кросс-проверка: старый тулчейн на маленьком и самом большом экране.
+          - os: macos-26
+            xcode: "26.6"
+            device: "iPhone 12 mini"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini"
+          - os: macos-26
+            xcode: "26.6"
+            device: "iPhone 16 Pro Max"
+            device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode ${{ matrix.xcode }}
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
+          version="$(xcodebuild -version | head -n1)"
+          echo "$version"
+          case "$version" in
+            "Xcode ${{ matrix.xcode }}"*) ;;
+            *) echo "expected Xcode ${{ matrix.xcode }}, got: $version" >&2; exit 1 ;;
+          esac
+
+      - name: Ensure simulator "${{ matrix.device }}"
+        run: |
+          set -euo pipefail
+          DEVICE="${{ matrix.device }}"
+          if xcrun simctl list devices available | grep -Fq "$DEVICE"; then
+            echo "Simulator '$DEVICE' already exists"
+          else
+            RUNTIME="$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n1)"
+            echo "Creating '$DEVICE' on $RUNTIME"
+            xcrun simctl create "$DEVICE" "${{ matrix.device_type }}" "$RUNTIME"
+          fi
+          xcrun simctl list devices available | grep -F "$DEVICE" || true
+
+      - name: Run UI tests
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project WordHelper.xcodeproj \
+            -scheme WordHelperUITests \
+            -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Screenshot on failure
+        if: failure()
+        run: |
+          xcrun simctl io booted screenshot "failure-${{ matrix.os }}-${{ strategy.job-index }}.png" || true
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}-${{ strategy.job-index }}
+          path: |
+            TestResults.xcresult
+            failure-*.png
+          if-no-files-found: ignore
+          retention-days: 14
