@@ -5,13 +5,52 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v*']
+
+# Устаревшие прогоны не должны держать 5 macOS-слотов: при новом пуше в ту же
+# ветку/тег предыдущий отменяется.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  ui-tests:
-    name: UI tests (${{ matrix.os }} · Xcode ${{ matrix.xcode }} · ${{ matrix.device }})
+  # --- smoke: один быстрый джоб на каждый push/pull_request ------------------
+  ui-smoke:
+    name: UI smoke (macos-26 · iPhone 12 mini)
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run UI tests
+        uses: ./.github/actions/run-ui-tests
+        with:
+          xcode: "26.6"
+          device: "iPhone 12 mini"
+          device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini"
+      - name: Screenshot on failure
+        if: failure()
+        run: |
+          xcrun simctl io booted screenshot "failure-${{ github.job }}.png" || true
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.job }}
+          path: |
+            TestResults.xcresult
+            failure-*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # --- full: вся матрица только по кнопке и тегу v* --------------------------
+  ui-full:
+    name: UI full (${{ matrix.os }} · Xcode ${{ matrix.xcode }} · ${{ matrix.device }})
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
@@ -20,7 +59,6 @@ jobs:
       max-parallel: 5
       matrix:
         include:
-          # Свежий тулчейн: три размера экрана.
           - os: xcode-27
             xcode: "27.2"
             device: "iPhone SE (3rd generation)"
@@ -33,7 +71,6 @@ jobs:
             xcode: "27.2"
             device: "iPhone 16 Pro Max"
             device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
-          # Кросс-проверка: старый тулчейн на маленьком и самом большом экране.
           - os: macos-26
             xcode: "26.6"
             device: "iPhone 12 mini"
@@ -42,51 +79,19 @@ jobs:
             xcode: "26.6"
             device: "iPhone 16 Pro Max"
             device_type: "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max"
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Select Xcode ${{ matrix.xcode }}
-        run: |
-          set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_${{ matrix.xcode }}.app"
-          version="$(xcodebuild -version | head -n1)"
-          echo "$version"
-          case "$version" in
-            "Xcode ${{ matrix.xcode }}"*) ;;
-            *) echo "expected Xcode ${{ matrix.xcode }}, got: $version" >&2; exit 1 ;;
-          esac
-
-      - name: Ensure simulator "${{ matrix.device }}"
-        run: |
-          set -euo pipefail
-          DEVICE="${{ matrix.device }}"
-          if xcrun simctl list devices available | grep -Fq "$DEVICE"; then
-            echo "Simulator '$DEVICE' already exists"
-          else
-            RUNTIME="$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n1)"
-            echo "Creating '$DEVICE' on $RUNTIME"
-            xcrun simctl create "$DEVICE" "${{ matrix.device_type }}" "$RUNTIME"
-          fi
-          xcrun simctl list devices available | grep -F "$DEVICE" || true
-
       - name: Run UI tests
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project WordHelper.xcodeproj \
-            -scheme WordHelperUITests \
-            -destination "platform=iOS Simulator,name=${{ matrix.device }},OS=latest" \
-            -resultBundlePath TestResults.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO
-
+        uses: ./.github/actions/run-ui-tests
+        with:
+          xcode: ${{ matrix.xcode }}
+          device: ${{ matrix.device }}
+          device_type: ${{ matrix.device_type }}
       - name: Screenshot on failure
         if: failure()
         run: |
           xcrun simctl io booted screenshot "failure-${{ matrix.os }}-${{ strategy.job-index }}.png" || true
-
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -99,38 +104,80 @@ jobs:
           retention-days: 14
 
   # Стресс-прогон поиска (без UI): все одиночные буквы, все пары aa…zz и
-  # спецсимволы — 707 запросов прямо через DictionaryStore. Гоняется как
-  # unit-тест на раннере, а не на телефоне. Отдельный быстрый джоб.
+  # спецсимволы — 707 запросов прямо через DictionaryStore. Unit-тест, не
+  # зависит от конкретной модели: берём любое доступное iPhone-устройство.
   dictionary-stress:
     name: Dictionary stress (unit)
-    runs-on: xcode-27
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27.2
+      - name: Select Xcode 26.6
         run: |
           set -euo pipefail
-          sudo xcode-select -s "/Applications/Xcode_27.2.app"
+          sudo xcode-select -s "/Applications/Xcode_26.6.app"
           version="$(xcodebuild -version | head -n1)"
           echo "$version"
           case "$version" in
-            "Xcode 27.2"*) ;;
-            *) echo "expected Xcode 27.2, got: $version" >&2; exit 1 ;;
+            "Xcode 26.6"*) ;;
+            *) echo "expected Xcode 26.6, got: $version" >&2; exit 1 ;;
           esac
 
-      - name: Ensure simulator "iPhone 12 mini"
+      # Unit-тест не зависит от модели: берём любое доступное iPhone-устройство
+      # (или создаём одно на последнем iOS-рантайме).
+      - name: Resolve simulator (any iPhone)
         run: |
           set -euo pipefail
-          DEVICE="iPhone 12 mini"
-          if xcrun simctl list devices available | grep -Fq "$DEVICE"; then
-            echo "Simulator '$DEVICE' already exists"
-          else
-            RUNTIME="$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n1)"
-            echo "Creating '$DEVICE' on $RUNTIME"
-            xcrun simctl create "$DEVICE" "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini" "$RUNTIME"
-          fi
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          def simctl_json(*args):
+              out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
+              return json.loads(out)
+
+          runtimes = [
+              r for r in simctl_json("list", "runtimes", "--json")["runtimes"]
+              if r.get("isAvailable")
+              and r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS")
+          ]
+          if not runtimes:
+              sys.exit("no available iOS runtime")
+          runtimes.sort(key=lambda r: tuple(
+              int(p) for p in r.get("version", "0").split(".") if p.isdigit()
+          ))
+          rids = [r["identifier"] for r in runtimes]
+
+          devices = simctl_json("list", "devices", "--json")["devices"]
+          chosen = None
+          for rt in reversed(rids):
+              for d in devices.get(rt, []):
+                  if d.get("isAvailable") and "iPhone" in d.get("deviceTypeIdentifier", ""):
+                      chosen = (d["udid"], d.get("name"), rt)
+                      break
+              if chosen:
+                  break
+
+          if chosen:
+              udid, name, rt = chosen
+              print(f"Using any iPhone simulator '{name}' {udid} on {rt}")
+          else:
+              devicetypes = simctl_json("list", "devicetypes", "--json")["devicetypes"]
+              iphone = next(
+                  d["identifier"] for d in devicetypes if "iPhone" in d["identifier"]
+              )
+              rt = rids[-1]
+              udid = subprocess.check_output(
+                  ["xcrun", "simctl", "create", "WH stress", iphone, rt], text=True
+              ).strip()
+              print(f"Created simulator 'WH stress' {udid} ({iphone}) on {rt}")
+
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"SIM_UDID={udid}\n")
+          PY
+          echo "SIM_UDID=$SIM_UDID"
 
       - name: Run dictionary stress unit tests
         run: |
@@ -138,8 +185,9 @@ jobs:
           xcodebuild test \
             -project WordHelper.xcodeproj \
             -scheme WordHelperTests \
-            -destination "platform=iOS Simulator,name=iPhone 12 mini,OS=latest" \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
             -resultBundlePath StressResults.xcresult \
+            -quiet \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 

@@ -1,0 +1,112 @@
+name: Run UI tests
+description: >
+  Общие шаги полосы UI: выбрать Xcode, найти/создать симулятор по
+  deviceTypeIdentifier на последнем iOS-рантайме, восстановить кэш DerivedData
+  и прогнать UI-тесты. Экспортирует SIM_UDID в GITHUB_ENV.
+inputs:
+  xcode:
+    description: Версия Xcode (например 26.6 или 27.2).
+    required: true
+  device:
+    description: Человеческое имя устройства — только для логов и имени джобы.
+    required: true
+  device_type:
+    description: Идентификатор типа устройства (com.apple.CoreSimulator.SimDeviceType.*).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode ${{ inputs.xcode }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo xcode-select -s "/Applications/Xcode_${{ inputs.xcode }}.app"
+        version="$(xcodebuild -version | head -n1)"
+        echo "$version"
+        case "$version" in
+          "Xcode ${{ inputs.xcode }}"*) ;;
+          *) echo "expected Xcode ${{ inputs.xcode }}, got: $version" >&2; exit 1 ;;
+        esac
+
+    # Устройство выбирается по типу и последнему доступному iOS-рантайму, а не
+    # по фиксированному имени: набор предустановленных моделей на образах
+    # раннера разный, и grep по имени валил джоб на сетапе.
+    # Успех = «получили UDID», а не «имя совпало».
+    - name: Resolve simulator (${{ inputs.device }})
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 - "${{ inputs.device_type }}" <<'PY'
+        import json, os, subprocess, sys
+
+        device_type = sys.argv[1]
+
+        def simctl_json(*args):
+            out = subprocess.check_output(["xcrun", "simctl", *args], text=True)
+            return json.loads(out)
+
+        runtimes = [
+            r for r in simctl_json("list", "runtimes", "--json")["runtimes"]
+            if r.get("isAvailable")
+            and r.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS")
+        ]
+        if not runtimes:
+            sys.exit("no available iOS runtime")
+        runtimes.sort(key=lambda r: tuple(
+            int(p) for p in r.get("version", "0").split(".") if p.isdigit()
+        ))
+        print("Available iOS runtimes:")
+        for r in runtimes:
+            print(f"  - {r.get('name')}  {r.get('identifier')}")
+        runtime_ids = [r["identifier"] for r in runtimes]
+
+        devices = simctl_json("list", "devices", "--json")["devices"]
+        chosen = None
+        for rt in reversed(runtime_ids):
+            for d in devices.get(rt, []):
+                if d.get("deviceTypeIdentifier") == device_type and d.get("isAvailable"):
+                    chosen = (d["udid"], rt, d.get("name"))
+                    break
+            if chosen:
+                break
+
+        if chosen:
+            udid, rt, name = chosen
+            print(f"Selected existing simulator '{name}' {udid} on {rt}")
+        else:
+            rt = runtime_ids[-1]
+            name = "WH " + device_type.rsplit(".", 1)[-1]
+            udid = subprocess.check_output(
+                ["xcrun", "simctl", "create", name, device_type, rt], text=True
+            ).strip()
+            print(f"Created simulator '{name}' {udid} on {rt}")
+
+        with open(os.environ["GITHUB_ENV"], "a") as f:
+            f.write(f"SIM_UDID={udid}\n")
+            f.write(f"SIM_RUNTIME={rt}\n")
+        PY
+        echo "SIM_UDID=$SIM_UDID  SIM_RUNTIME=$SIM_RUNTIME  device=${{ inputs.device }}"
+
+    # Кэш DerivedData: сборка нужна в каждом джобе (в матрице два разных Xcode,
+    # один build-for-testing на оба не годится), поэтому ускоряем повторные
+    # прогоны кэшем, а не общим артефактом. Ключ — pbxproj + версия Xcode.
+    - name: Restore DerivedData cache
+      uses: actions/cache@v4
+      with:
+        path: ~/Library/Developer/Xcode/DerivedData
+        key: dd-${{ runner.os }}-xcode${{ inputs.xcode }}-${{ hashFiles('WordHelper.xcodeproj/project.pbxproj') }}
+        restore-keys: |
+          dd-${{ runner.os }}-xcode${{ inputs.xcode }}-
+
+    - name: Run UI tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        xcodebuild test \
+          -project WordHelper.xcodeproj \
+          -scheme WordHelperUITests \
+          -destination "platform=iOS Simulator,id=$SIM_UDID" \
+          -resultBundlePath TestResults.xcresult \
+          -quiet \
+          CODE_SIGNING_ALLOWED=NO \
+          CODE_SIGNING_REQUIRED=NO
