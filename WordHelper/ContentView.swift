@@ -43,14 +43,17 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // `GeometryReader` на корне занимает весь экран (поэтому
-            // `safeAreaInsets.bottom` = 34), т.е. его содержимое начинается с
-            // y = 0. Верхний инсет нужен явно: без него результаты рисуются
-            // под строкой статуса. Нижняя граница не трогается — клавиатура
-            // получает `bottomInset` и по-прежнему прижата к низу.
-            let topInset = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
-                results(topInset: topInset)
+                results
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.onAppear {
+                                #if DEBUG
+                                print("MEASURE resultsTop=\(geo.frame(in: .global).minY)")
+                                #endif
+                            }
+                        }
+                    )
                 display
                 KeyboardView(
                     bottomInset: proxy.safeAreaInsets.bottom,
@@ -64,7 +67,7 @@ struct ContentView: View {
             .background(Color.black)
             .ignoresSafeArea(edges: .bottom)
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.black.ignoresSafeArea(edges: [.horizontal, .bottom]))
         .onChange(of: scenePhase) { phase in
             if phase == .active {
                 activateReplacing(reason: "scene active")
@@ -122,18 +125,17 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private func results(topInset: CGFloat) -> some View {
-        // Отступ живёт у вьюпорта (рамки `ScrollView`), а не у содержимого:
-        // вьюпорт начинается сразу под safe area top, контент заполняет его
-        // сверху, поэтому у длинного списка нет чёрной полосы над первой
-        // строкой. Короткий список по-прежнему прижат к низу (к полю).
+    private var results: some View {
+        // Никаких собственных верхних отступов: область результатов начинается
+        // ровно на верхней границе safe area. Длинный список заполняет её
+        // сверху, короткий прижат к низу (к полю).
         switch result {
         case .empty:
             message("нет совпадений")
         case .suggestions(let words):
-            suggestions(words, topInset: topInset)
+            suggestions(words)
         case .matches(let entries):
-            matches(entries, topInset: topInset)
+            matches(entries)
         }
     }
 
@@ -150,7 +152,7 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func suggestions(_ words: [String], topInset: CGFloat) -> some View {
+    private func suggestions(_ words: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("похожие слова")
                 .font(.system(size: 16, design: .rounded))
@@ -194,12 +196,10 @@ struct ContentView: View {
                 .clipped()
             }
         }
-        // Заголовок и вьюпорт начинаются под строкой статуса.
-        .padding(.top, topInset + 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
-    private func matches(_ entries: [Entry], topInset: CGFloat) -> some View {
+    private func matches(_ entries: [Entry]) -> some View {
         let ids = entries.map(\.id).joined(separator: "|")
         // Список растёт вверх: первый (самый частый) блок лежит у поля ввода,
         // следующие — выше. Поэтому контент выводится в обратном порядке, а
@@ -290,11 +290,17 @@ struct ContentView: View {
                     // Обрезаем содержимое по границе вьюпорта: при прокрутке
                     // текст уезжает под неё, а не рисуется поверх времени.
                     .clipped()
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear.onAppear {
+                                #if DEBUG
+                                print("MEASURE firstLineY=\(geo.frame(in: .global).minY)")
+                                #endif
+                            }
+                        }
+                    )
                 }
             }
-            // Отступ у рамки вьюпорта, не у содержимого: длинный список
-            // заполняет область от границы без чёрной полосы сверху.
-            .padding(.top, topInset + 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
