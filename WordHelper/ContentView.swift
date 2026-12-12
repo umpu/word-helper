@@ -78,6 +78,14 @@ struct ContentView: View {
                 .foregroundColor(query.isEmpty ? Color(white: 0.45) : .white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                // Стабильный якорь для UI-тестов. Вешается на сам `Text`, до
+                // `.padding(.vertical)` подсветки: иначе кадр элемента включает
+                // 2+2 pt вертикального отступа выделенного слова и «поле»
+                // прыгает на 4 pt между пустым и непустым состоянием.
+                .accessibilityIdentifier("inputDisplay")
+                // Видно снаружи, выделено ли слово: тест возврата из фона
+                // ждёт именно этого состояния, а не fixed sleep.
+                .accessibilityValue(isReplacing && !query.isEmpty ? "selected" : "")
                 .padding(.horizontal, isReplacing && !query.isEmpty ? 6 : 0)
                 .padding(.vertical, isReplacing && !query.isEmpty ? 2 : 0)
                 .background(isReplacing && !query.isEmpty
