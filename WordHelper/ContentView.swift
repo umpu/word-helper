@@ -39,9 +39,8 @@ struct ContentView: View {
     var body: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
-                display
-                Divider().overlay(Color(white: 0.3))
                 results
+                display
                 KeyboardView(
                     bottomInset: proxy.safeAreaInsets.bottom,
                     onLetter: { append($0) },
@@ -92,7 +91,10 @@ struct ContentView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
-        .padding(.bottom, 10)
+        // Поле стоит вплотную к клавиатуре: 4 pt снизу + 8 pt сверху клавиатуры
+        // дают зазор 12 pt. Без растягивания — высота по контенту.
+        .padding(.bottom, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -115,69 +117,120 @@ struct ContentView: View {
                 .foregroundColor(Color(white: 0.5))
             Spacer()
         }
-        .frame(maxWidth: .infinity)
+        // Занимает всё место над полем, иначе при смене результата поле и
+        // клавиатура прыгали бы вверх на высоту текста.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func suggestions(_ words: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("похожие слова")
                 .font(.system(size: 16, design: .rounded))
                 .foregroundColor(Color(white: 0.55))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(words, id: \.self) { word in
-                        Button {
-                            query = word
-                            result = store.search(word)
-                        } label: {
-                            Text(word)
-                                .font(.system(size: 24, design: .rounded))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 4)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            // Короткий список прижат к низу (к полю), длинный — прокручивается.
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        // Пустое место всегда сверху: короткий список прижат
+                        // к полю, длинный — прокручивается.
+                        Spacer(minLength: 0)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(words, id: \.self) { word in
+                                Button {
+                                    query = word
+                                    result = store.search(word)
+                                } label: {
+                                    Text(word)
+                                        .font(.system(size: 24, design: .rounded))
+                                        .foregroundColor(.white)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.vertical, 4)
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(
+                        minHeight: geometry.size.height,
+                        alignment: .bottom
+                    )
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
     private func matches(_ entries: [Entry]) -> some View {
         let total = entries.reduce(0) {
             $0 + uniqueTranslations($1.translations).count
         }
+        let ids = entries.map(\.id).joined(separator: "|")
+        // Список растёт вверх: первый (самый частый) блок лежит у поля ввода,
+        // следующие — выше. Поэтому контент выводится в обратном порядке, а
+        // прокрутка прижимается к нижнему блоку.
+        let bottomID = entries.first?.id
         return VStack(alignment: .leading, spacing: 0) {
             Text("переводов: \(total)")
                 .font(.system(size: 15, design: .rounded))
                 .foregroundColor(Color(white: 0.55))
                 .padding(.horizontal, 16)
                 .padding(.bottom, 4)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(entries) { entry in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(uniqueTranslations(entry.translations).joined(separator: ", "))
-                                .font(.system(size: 24, weight: .regular, design: .rounded))
-                                .foregroundColor(.white)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if !metaLabel(entry).isEmpty {
-                                Text(metaLabel(entry))
-                                    .font(.system(size: 14, design: .rounded))
-                                    .foregroundColor(Color(white: 0.5))
-                                    .lineLimit(1)
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            // Пустое место — только сверху, поэтому первый
+                            // (самый частый) блок всегда стоит у поля ввода,
+                            // а остальные уходят вверх.
+                            Spacer(minLength: 0)
+                            VStack(alignment: .leading, spacing: 18) {
+                                ForEach(Array(entries.reversed())) { entry in
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text(uniqueTranslations(entry.translations).joined(separator: ", "))
+                                            .font(.system(size: 24, weight: .regular, design: .rounded))
+                                            .foregroundColor(.white)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if !metaLabel(entry).isEmpty {
+                                            Text(metaLabel(entry))
+                                                .font(.system(size: 14, design: .rounded))
+                                                .foregroundColor(Color(white: 0.5))
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
                             }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(
+                            minHeight: geometry.size.height,
+                            alignment: .bottom
+                        )
+                    }
+                    .onAppear { pinToBottom(proxy, id: bottomID) }
+                    .onChange(of: ids) { _ in
+                        pinToBottom(proxy, id: bottomID)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
+
+    /// Держит выдачу прижатой к полю ввода: нижний блок остаётся последним
+    /// видимым, даже когда после новой буквы список пересобрался.
+    private func pinToBottom(_ proxy: ScrollViewProxy, id: String?) {
+        guard let id else { return }
+        DispatchQueue.main.async {
+            proxy.scrollTo(id, anchor: .bottom)
+        }
     }
 
     private func posLabel(_ pos: String) -> String {
