@@ -3,7 +3,13 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var store = DictionaryStore()
+    /// Один экземпляр на всё приложение. Раньше `init()` создавал второй
+    /// `DictionaryStore()` (плюс экземпляр из инициализатора свойства) — и
+    /// каждый раз, когда SwiftUI пересоздавал структуру `ContentView`, лишняя
+    /// копия открывала и тут же закрывала БД на 36 МБ. Под быстрым вводом это
+    /// давало постоянный churn открытия/закрытия SQLite во время отрисовки.
+    private static let sharedStore = DictionaryStore()
+    @StateObject private var store = ContentView.sharedStore
     @State private var query = ""
     @State private var result: SearchResult = .empty
     /// Текущее слово «выделено», как в системном поле: первое нажатие клавиши
@@ -13,14 +19,13 @@ struct ContentView: View {
     private let logger = Logger(subsystem: "com.tahoe.wordhelper", category: "selection")
 
     init() {
-        let store = DictionaryStore()
-        _store = StateObject(wrappedValue: store)
+        _store = StateObject(wrappedValue: ContentView.sharedStore)
         #if DEBUG
         // Только для скриншотов и отладки: `-seedWord run` или WORDHELPER_SEED=run.
         // В Release сборке аргумент игнорируется.
         if let seed = Self.seedArgument(), !seed.isEmpty {
             _query = State(initialValue: seed)
-            _result = State(initialValue: store.search(seed))
+            _result = State(initialValue: ContentView.sharedStore.search(seed))
         }
         #endif
     }
@@ -298,17 +303,19 @@ struct ContentView: View {
             .lowercased()
         key = key.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
 
-        var scalars = String.UnicodeScalarView()
-        for scalar in key.unicodeScalars
-        where !(0x0300...0x036F).contains(scalar.value) {
-            scalars.append(scalar)
+        // Убираем комбинируемые знаки ударения (U+0300…U+036F) и финальную
+        // пунктуацию. Считаем по массиву скаляров и собираем строку один раз:
+        // мутировать `key.unicodeScalars.removeLast()` на лету — хрупкий путь
+        // (создаёт временное представление и переписывает строку), который
+        // уместно заменить на одноразовую сборку.
+        var scalars = key.unicodeScalars.filter {
+            !(0x0300...0x036F).contains($0.value)
         }
-        key = String(scalars)
-
-        while let last = key.unicodeScalars.last,
+        while let last = scalars.last,
               CharacterSet.punctuationCharacters.contains(last) {
-            key.unicodeScalars.removeLast()
+            scalars.removeLast()
         }
+        key = String(decoding: scalars.map(\.value), as: UTF32.self)
         return key.trimmingCharacters(in: .whitespaces)
     }
 

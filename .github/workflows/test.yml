@@ -97,3 +97,57 @@ jobs:
             failure-*.png
           if-no-files-found: ignore
           retention-days: 14
+
+  # Стресс-прогон поиска (без UI): все одиночные буквы, все пары aa…zz и
+  # спецсимволы — 707 запросов прямо через DictionaryStore. Гоняется как
+  # unit-тест на раннере, а не на телефоне. Отдельный быстрый джоб.
+  dictionary-stress:
+    name: Dictionary stress (unit)
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode 27.2
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s "/Applications/Xcode_27.2.app"
+          version="$(xcodebuild -version | head -n1)"
+          echo "$version"
+          case "$version" in
+            "Xcode 27.2"*) ;;
+            *) echo "expected Xcode 27.2, got: $version" >&2; exit 1 ;;
+          esac
+
+      - name: Ensure simulator "iPhone 12 mini"
+        run: |
+          set -euo pipefail
+          DEVICE="iPhone 12 mini"
+          if xcrun simctl list devices available | grep -Fq "$DEVICE"; then
+            echo "Simulator '$DEVICE' already exists"
+          else
+            RUNTIME="$(xcrun simctl list runtimes | grep -oE 'com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+' | sort -V | tail -n1)"
+            echo "Creating '$DEVICE' on $RUNTIME"
+            xcrun simctl create "$DEVICE" "com.apple.CoreSimulator.SimDeviceType.iPhone-12-mini" "$RUNTIME"
+          fi
+
+      - name: Run dictionary stress unit tests
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project WordHelper.xcodeproj \
+            -scheme WordHelperTests \
+            -destination "platform=iOS Simulator,name=iPhone 12 mini,OS=latest" \
+            -resultBundlePath StressResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+
+      - name: Upload stress results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dictionary-stress-results
+          path: StressResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
