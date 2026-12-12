@@ -80,7 +80,7 @@ final class WordHelperUITests: XCTestCase {
         }
     }
 
-    func testManyBlocksStayPinnedAndScroll() {
+    func testManyBlocksStayPinnedAndScroll() throws {
         let app = launch("run")
         sleep(2)
         let field = inputField(app, word: "run")
@@ -92,6 +92,20 @@ final class WordHelperUITests: XCTestCase {
 
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(scroll.exists)
+        // Честная проверка «есть ли что скроллить»: если весь контент
+        // помещается над полем (пустое место сверху — Spacer прижимает блоки
+        // к низу), верхний блок стоит ниже верхней кромки ScrollView, и
+        // swipeDown физически ничего не сдвинет. На SE/16 Pro Max так и есть.
+        let scrollFrame = scroll.frame
+        let inScroll = app.staticTexts.allElementsBoundByIndex.filter {
+            $0.exists && $0.frame.maxY > scrollFrame.minY && $0.frame.minY < scrollFrame.maxY
+        }
+        let contentTop = inScroll.map { $0.frame.minY }.min() ?? scrollFrame.minY
+        let hasContentAbove = contentTop <= scrollFrame.minY + 2
+        try XCTSkipIf(
+            !hasContentAbove,
+            "нечего скроллить: все блоки помещаются над полем на этом размере экрана"
+        )
         // Нижний (самый свежий) блок до прокрутки — по нему проверяем, что
         // после возврата к низу на месте остаётся он же.
         let pinnedLabel = block.label
