@@ -1,10 +1,17 @@
 Third-party data
 ================
 
-This app bundles a modified version of the WikDict English-Russian
-dictionary data:
+This app bundles a merged English-Russian dictionary built from two
+Wiktionary-derived sources. The data was merged, deduplicated and filtered by
+this project; it is a modified (derived) version of both originals, not a
+verbatim copy.
+Данные сведены, дедуплицированы и отфильтрованы; это производная версия,
+а не дословная копия источников.
 
-  WikDict EN→RU, release 2_2026-11 (2026-11-25)
+1. WikDict EN→RU
+---------------
+
+  Release 2_2026-11 (2026-11-25)
   https://download.wikdict.com/dictionaries/sqlite/2_2026-11/en-ru.sqlite3
   https://www.wikdict.com/
 
@@ -13,11 +20,27 @@ dictionary data:
   Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
   <https://creativecommons.org/licenses/by-sa/4.0/legalcode>
 
-Attribution: Wiktionary contributors, via DBnary and WikDict (Karl Bartel).
-The complete CC BY-SA 4.0 license text is in
-Resources/FreeDict-eng-rus-COPYING.txt (the same license the previous
-FreeDict build used; the file name is kept for continuity). The license
-text begins with the following words (verbatim):
+  Attribution: Wiktionary contributors, via DBnary and WikDict (Karl Bartel).
+
+2. Wiktionary / kaikki.org (wiktextract)
+----------------------------------------
+
+  English Wiktionary extract, dump 2026-10-01, extracted 2026-10-30
+  https://kaikki.org/dictionary/raw-wiktextract-data.jsonl.gz
+  https://kaikki.org/dictionary/  ·  https://en.wiktionary.org/
+
+  Wiktionary text is available under the Creative Commons
+  Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
+  <https://creativecommons.org/licenses/by-sa/4.0/legalcode>
+  and the GNU Free Documentation License (GFDL):
+  <https://www.gnu.org/licenses/fdl-1.3.html>
+
+  Attribution: Wiktionary contributors, extracted by kaikki.org (Tatu
+  Ylonen) with wiktextract.
+
+The full CC BY-SA 4.0 license text is in
+Resources/FreeDict-eng-rus-COPYING.txt (the file name is kept from the earlier
+FreeDict build). The license text begins with the following words (verbatim):
 
   CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
   LEGAL SERVICES. DISTRIBUTION OF THIS LICENSE DOES NOT CREATE AN
@@ -29,20 +52,23 @@ text begins with the following words (verbatim):
 Changes made by this project
 ----------------------------
 
-The dictionary data was transformed into a SQLite database by
-tools/build_dict_wikdict.py, so the bundled data is a modified (derived)
-version of the original, not a verbatim copy. Changes:
+The sources were transformed into one SQLite database by
+tools/build_dict_merged.py:
 
-  - only the translation table of en-ru.sqlite3 is used (translations plus
-    the English sense gloss and part of speech; IPA and inflections from the
-    separate language database are not included);
-  - wiki markup in Russian translations ([[target|display]] / [[word]]) is
+  - the EN→RU subset of kaikki raw-wiktextract is filtered to records whose
+    language is English and that carry at least one Russian translation;
+  - the two sources are merged by normalized lemma and part of speech
+    (NFKD, combining marks removed, casefold);
+  - Russian translations are united, WikDict first then kaikki, and
+    deduplicated by exact string;
+  - English sense glosses come from kaikki, falling back to WikDict; IPA is
+    the first kaikki ``/…/`` value; up to three English usage examples per
+    lemma are kept;
+  - wiki markup in WikDict translations ([[target|display]] / [[word]]) is
     stripped to the display form;
-  - entries sharing the same headword, part of speech and sense are merged;
-  - duplicate translation strings are removed;
   - a folded, lowercased lookup key was added.
 
-The resulting database (Resources/dict.sqlite) is a derivative of the
-dictionary data and is distributed under CC BY-SA 4.0, the same license as
-the original. The application source code is licensed separately under the
-MIT license (see LICENSE).
+The resulting database (Resources/dict.sqlite) is a derivative of both
+dictionary datasets and is distributed under CC BY-SA 4.0, the same license
+as the originals. The application source code is licensed separately under
+the MIT license (see LICENSE).
