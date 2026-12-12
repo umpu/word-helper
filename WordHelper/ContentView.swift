@@ -1,5 +1,6 @@
 import os
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -215,10 +216,19 @@ struct ContentView: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         if !metaLabel(entry).isEmpty {
-                                            Text(metaLabel(entry))
+                                            // Глосса занимает до двух строк. Если
+                                            // и в две не влезает — режем по границе
+                                            // слова с «…». Ширина — та же, что у
+                                            // блока: ширина контента минус отступы.
+                                            Text(glossText(
+                                                prefix: metaPrefix(entry),
+                                                sense: entry.sense,
+                                                width: max(1, geometry.size.width - 32)
+                                            ))
                                                 .font(.system(size: 14, design: .rounded))
                                                 .foregroundColor(Color(white: 0.5))
-                                                .lineLimit(1)
+                                                .lineLimit(2)
+                                                .fixedSize(horizontal: false, vertical: true)
                                                 .multilineTextAlignment(.leading)
                                                 .frame(maxWidth: .infinity, alignment: .leading)
                                         }
@@ -309,6 +319,64 @@ struct ContentView: View {
             parts.append(entry.sense)
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// Часть речи без глоссы — префикс второй строки. Пустая, если POS нет.
+    private func metaPrefix(_ entry: Entry) -> String {
+        entry.pos.isEmpty ? "" : posLabel(entry.pos)
+    }
+
+    /// Шрифт глоссы. Должен совпадать с тем, которым рисуется строка, иначе
+    /// расчёт переносов и отрисовка разойдутся.
+    private static let glossFont: UIFont = {
+        let base = UIFont.systemFont(ofSize: 14)
+        if let descriptor = base.fontDescriptor.withDesign(.rounded) {
+            return UIFont(descriptor: descriptor, size: 14)
+        }
+        return base
+    }()
+
+    /// Число строк, которое займёт текст при заданной ширине. Считается тем же
+    /// шрифтом, что и отрисовка, поэтому совпадает с реальной вёрсткой.
+    private static func glossLineCount(_ text: String, width: CGFloat) -> Int {
+        guard width > 1 else { return 1 }
+        let attributed = NSAttributedString(string: text, attributes: [.font: glossFont])
+        let rect = attributed.boundingRect(
+            with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            context: nil
+        )
+        let lineHeight = glossFont.ascender - glossFont.descender + glossFont.leading
+        guard lineHeight > 0 else { return 1 }
+        return max(1, Int((rect.height / lineHeight).rounded(.up)))
+    }
+
+    /// Вторая строка блока c глоссой до двух строк. Если глосса не влезает и в
+    /// две строки, режем по границе слова и ставим «…» — не посреди слова.
+    /// Данные при этом не меняются: это только отображение.
+    private func glossText(prefix: String, sense: String, width: CGFloat) -> String {
+        let full = prefix.isEmpty ? sense : "\(prefix) · \(sense)"
+        guard Self.glossLineCount(full, width: width) > 2 else { return full }
+        let words = sense.split(separator: " ", omittingEmptySubsequences: true)
+        func candidate(_ count: Int) -> String {
+            let body = words.prefix(count).joined(separator: " ") + " …"
+            return prefix.isEmpty ? body : "\(prefix) · \(body)"
+        }
+        // Бинарный поиск максимального числа слов, влезающих в две строки.
+        var low = 0
+        var high = words.count
+        var best = 0
+        while low <= high {
+            let mid = (low + high) / 2
+            if Self.glossLineCount(candidate(mid), width: width) <= 2 {
+                best = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        if best <= 0 { return prefix.isEmpty ? "…" : "\(prefix) · …" }
+        return candidate(best)
     }
 
     /// Убирает повторы переводов внутри одного блока, сохраняя порядок первого
