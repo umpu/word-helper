@@ -197,8 +197,13 @@ struct ContentView: View {
                             // а остальные уходят вверх.
                             Spacer(minLength: 0)
                             VStack(alignment: .leading, spacing: 18) {
-                                ForEach(entries.indices.reversed(), id: \.self) { index in
-                                    let entry = entries[index]
+                                ForEach(Array(entries.enumerated().reversed()), id: \.element.id) { item in
+                                    // Индекс нужен только для стабильного
+                                    // identifier; identity блока — entry.id,
+                                    // чтобы ScrollViewReader.scrollTo находил
+                                    // нижний блок при прижатии к полю.
+                                    let index = item.offset
+                                    let entry = item.element
                                     VStack(alignment: .leading, spacing: 6) {
                                         Text(uniqueTranslations(entry.translations).joined(separator: ", "))
                                             .font(.system(size: 24, weight: .regular, design: .rounded))
