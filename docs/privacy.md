@@ -1,3 +1,8 @@
+---
+layout: page
+permalink: /privacy/
+---
+
 # Политика конфиденциальности Word Helper
 
 Действует с 12 декабря 2026 года. Приложение Word Helper для iOS

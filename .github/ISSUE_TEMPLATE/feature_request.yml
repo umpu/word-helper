@@ -1,0 +1,37 @@
+name: Feature request
+description: Идея или улучшение
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опиши задачу, а не готовое решение — так проще найти лучший вариант.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу решает
+      placeholder: Мне нужно ..., сейчас приходится ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Предлагаемое решение
+      description: Необязательно.
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+      description: Необязательно.
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Соответствие проекту
+      options:
+        - label: Функция не требует сети и сбора данных
+          required: true

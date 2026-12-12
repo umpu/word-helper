@@ -1,7 +1,7 @@
 Third-party data
 ================
 
-This app bundles the dictionary data of:
+This app bundles a modified version of the dictionary data of:
 
   FreeDict English-Russian (eng-rus), version 2026.12.07
   https://freedict.org/downloads/
@@ -35,7 +35,8 @@ Changes made by this project
 ----------------------------
 
 The dictionary data was transformed into a SQLite database by
-tools/build_dict.py:
+tools/build_dict.py, so the bundled data is a modified (derived) version
+of the original, not a verbatim copy. Changes:
 
   - the TEI XML was parsed and reduced to headword, part of speech and the
     Russian translations (definitions and pronunciations were dropped);

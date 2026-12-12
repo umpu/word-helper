@@ -77,7 +77,7 @@ Word Helper — компактный справочник для тех, ком�
 |---|---|---|
 | Support URL (обязательно) | `https://github.com/umpu/word-helper/issues` | **TODO**: Apple требует на странице реальные контакты (email/телефон, A2-6). Добавьте email в README/страницу поддержки. |
 | Marketing URL (опционально) | `https://github.com/umpu/word-helper` | репозиторий проекта |
-| Privacy Policy URL (обязательно) | `https://github.com/umpu/word-helper/blob/main/docs/privacy.md` | публичный HTTPS-адрес файла `docs/privacy.md` (A2-8, A8-*) |
+| Privacy Policy URL (обязательно) | `https://umpu.github.io/word-helper/privacy/` | публичный HTTPS-адрес файла `docs/privacy.md` (A2-8, A8-*) |
 
 ### App Review Information
 

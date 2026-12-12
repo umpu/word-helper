@@ -13,7 +13,7 @@
 - [ ] Заполнены **TODO** из `docs/app-store/metadata.md`: email/телефон поддержки,
       правообладатель в Copyright.
 - [ ] Опубликован `docs/privacy.md` по публичному HTTPS-URL (сейчас —
-      `https://github.com/umpu/word-helper/blob/main/docs/privacy.md`).
+      `https://umpu.github.io/word-helper/privacy/`).
 
 ## 1. Запись приложения в App Store Connect
 

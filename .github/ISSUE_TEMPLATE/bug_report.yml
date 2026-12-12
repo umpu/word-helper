@@ -1,0 +1,60 @@
+name: Bug report
+description: Что-то работает не так
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо за отчёт. Не прикладывай персональные данные и секреты.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: Что произошло
+      description: Опиши ожидаемое и фактическое поведение.
+      placeholder: Набрал ..., ожидал ..., увидел ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги воспроизведения
+      placeholder: |
+        1. Открыть приложение
+        2. Набрать слово
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения
+      placeholder: 1.0.0 (1)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Устройство и iOS
+      placeholder: iPhone 12 mini, iOS 26.5
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Как установлено
+      options:
+        - Xcode
+        - AltStore
+        - SideStore
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Логи или скриншот
+      description: Необязательно.
+      render: shell
+    validations:
+      required: false
