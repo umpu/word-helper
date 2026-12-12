@@ -21,7 +21,10 @@ runs:
       run: |
         set -euo pipefail
         sudo xcode-select -s "/Applications/Xcode_${{ inputs.xcode }}.app"
-        version="$(xcodebuild -version | head -n1)"
+        # Без `| head`: при set -o pipefail SIGPIPE от закрытого пайпа
+        # изредка роняет xcodebuild (Broken pipe, exit 134).
+        version="$(xcodebuild -version)"
+        version="${version%%$'\n'*}"
         echo "$version"
         case "$version" in
           "Xcode ${{ inputs.xcode }}"*) ;;
