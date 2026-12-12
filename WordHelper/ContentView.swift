@@ -43,8 +43,14 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { proxy in
+            // `GeometryReader` на корне занимает весь экран (поэтому
+            // `safeAreaInsets.bottom` = 34), т.е. его содержимое начинается с
+            // y = 0. Верхний инсет нужен явно: без него результаты рисуются
+            // под строкой статуса. Нижняя граница не трогается — клавиатура
+            // получает `bottomInset` и по-прежнему прижата к низу.
+            let topInset = proxy.safeAreaInsets.top
             VStack(spacing: 0) {
-                results
+                results(topInset: topInset)
                 display
                 KeyboardView(
                     bottomInset: proxy.safeAreaInsets.bottom,
@@ -116,15 +122,24 @@ struct ContentView: View {
     }
 
     @ViewBuilder
-    private var results: some View {
-        switch result {
-        case .empty:
-            message("нет совпадений")
-        case .suggestions(let words):
-            suggestions(words)
-        case .matches(let entries):
-            matches(entries)
+    private func results(topInset: CGFloat) -> some View {
+        // Верхняя граница контента: safe area + 8 pt. Отступ только сверху и
+        // только как граница — результаты по-прежнему прижаты к полю снизу.
+        // `clipped()` не даёт прокручиваемому содержимому (и `ScrollView`, и
+        // спискам) рисоваться выше границы: при прокрутке текст уезжает под
+        // неё и обрезается, а не ложится поверх времени и индикаторов.
+        Group {
+            switch result {
+            case .empty:
+                message("нет совпадений")
+            case .suggestions(let words):
+                suggestions(words)
+            case .matches(let entries):
+                matches(entries)
+            }
         }
+        .padding(.top, topInset + 8)
+        .clipped()
     }
 
     private func message(_ text: String) -> some View {
