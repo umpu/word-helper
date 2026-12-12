@@ -123,23 +123,18 @@ struct ContentView: View {
 
     @ViewBuilder
     private func results(topInset: CGFloat) -> some View {
-        // Верхняя граница контента: safe area + 8 pt. Отступ только сверху и
-        // только как граница — результаты по-прежнему прижаты к полю снизу.
-        // `clipped()` не даёт прокручиваемому содержимому (и `ScrollView`, и
-        // спискам) рисоваться выше границы: при прокрутке текст уезжает под
-        // неё и обрезается, а не ложится поверх времени и индикаторов.
-        Group {
-            switch result {
-            case .empty:
-                message("нет совпадений")
-            case .suggestions(let words):
-                suggestions(words)
-            case .matches(let entries):
-                matches(entries)
-            }
+        // Отступ живёт у вьюпорта (рамки `ScrollView`), а не у содержимого:
+        // вьюпорт начинается сразу под safe area top, контент заполняет его
+        // сверху, поэтому у длинного списка нет чёрной полосы над первой
+        // строкой. Короткий список по-прежнему прижат к низу (к полю).
+        switch result {
+        case .empty:
+            message("нет совпадений")
+        case .suggestions(let words):
+            suggestions(words, topInset: topInset)
+        case .matches(let entries):
+            matches(entries, topInset: topInset)
         }
-        .padding(.top, topInset + 8)
-        .clipped()
     }
 
     private func message(_ text: String) -> some View {
@@ -155,7 +150,7 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func suggestions(_ words: [String]) -> some View {
+    private func suggestions(_ words: [String], topInset: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("похожие слова")
                 .font(.system(size: 16, design: .rounded))
@@ -196,12 +191,15 @@ struct ContentView: View {
                             alignment: .bottom
                         )
                 }
+                .clipped()
             }
         }
+        // Заголовок и вьюпорт начинаются под строкой статуса.
+        .padding(.top, topInset + 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 
-    private func matches(_ entries: [Entry]) -> some View {
+    private func matches(_ entries: [Entry], topInset: CGFloat) -> some View {
         let ids = entries.map(\.id).joined(separator: "|")
         // Список растёт вверх: первый (самый частый) блок лежит у поля ввода,
         // следующие — выше. Поэтому контент выводится в обратном порядке, а
@@ -289,8 +287,14 @@ struct ContentView: View {
                     .onChange(of: ids) { _ in
                         pinToBottom(proxy, id: bottomID)
                     }
+                    // Обрезаем содержимое по границе вьюпорта: при прокрутке
+                    // текст уезжает под неё, а не рисуется поверх времени.
+                    .clipped()
                 }
             }
+            // Отступ у рамки вьюпорта, не у содержимого: длинный список
+            // заполняет область от границы без чёрной полосы сверху.
+            .padding(.top, topInset + 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
