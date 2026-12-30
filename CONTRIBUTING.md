@@ -25,11 +25,14 @@
      CODE_SIGNING_ALLOWED=NO build
    ```
 
-4. Если менял `tools/build_dict.py` или формат словаря, прогони:
+4. Если менял `tools/build_dict_merged.py` или формат словаря, пересобери его
+   по [docs/dictionary-sources.md](docs/dictionary-sources.md) (нужны оба
+   исходника) и прогони:
 
    ```sh
-   python3 tools/build_dict.py --out Resources/dict.sqlite
-   python3 tools/verify_dict.py --tei Resources/eng-rus.tei --db Resources/dict.sqlite
+   python3 tools/build_dict_merged.py \
+     --kaikki tools/.cache/full.jsonl.gz --out Resources/dict.sqlite
+   python3 tools/verify_dict.py --kaikki tools/.cache/full.jsonl.gz
    ```
 
    `dict.sqlite` коммитится вместе с изменениями.

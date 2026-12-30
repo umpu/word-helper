@@ -288,6 +288,37 @@ final class WordHelperUITests: XCTestCase {
         app.terminate()
     }
 
+    /// (g) Апостроф и дефис есть на клавиатуре: слова вроде don't и
+    /// mother-in-law набираются целиком и находят переводы (WH-3).
+    func testApostropheAndHyphenKeysTypeWords() throws {
+        let app = launch(nil)
+        waitForReady(app)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        try tapKeys(app, "don't")
+        XCTAssertTrue(waitForDisplay(app, text: "don't"), "apostrophe key must type don't")
+        let apostropheBlock = app.descendants(matching: .any)
+            .matching(identifier: "resultBlock_0")
+            .firstMatch
+        XCTAssertTrue(apostropheBlock.waitForExistence(timeout: uiTimeout),
+                      "don't must produce a translation block")
+        app.terminate()
+
+        let hyphenApp = launch(nil)
+        waitForReady(hyphenApp)
+        XCTAssertTrue(waitForDisplay(hyphenApp, text: "введи слово"))
+
+        try tapKeys(hyphenApp, "mother-in-law")
+        XCTAssertTrue(waitForDisplay(hyphenApp, text: "mother-in-law"),
+                      "hyphen key must type mother-in-law")
+        let hyphenBlock = hyphenApp.descendants(matching: .any)
+            .matching(identifier: "resultBlock_0")
+            .firstMatch
+        XCTAssertTrue(hyphenBlock.waitForExistence(timeout: uiTimeout),
+                      "mother-in-law must produce a translation block")
+        hyphenApp.terminate()
+    }
+
     /// (e) Возврат из фона выделяет слово: первая буква заменяет его, а не дописывает.
     func testReturnFromBackgroundReplacesWord() throws {
         let app = launch(nil)
@@ -322,6 +353,45 @@ final class WordHelperUITests: XCTestCase {
         try tapKeys(app, "x")
         XCTAssertTrue(waitForDisplay(app, text: "x"), "first key replaces the selected word, not appends")
         XCTAssertFalse(waitForDisplay(app, text: "runx", timeout: 2), "word must not be appended")
+        app.terminate()
+    }
+
+    /// (f) Выбор подсказки после возврата из фона снимает выделение: следующая
+    /// буква дописывается к выбранному слову, а не стирает его (WH-4).
+    func testSuggestionChoiceAfterReturnClearsReplacing() throws {
+        let app = launch(nil)
+        waitForReady(app)
+        XCTAssertTrue(waitForDisplay(app, text: "введи слово"))
+
+        // «runn» нет в словаре, поэтому вместо блоков придут подсказки по
+        // началу ввода: первый пункт — «Runnel».
+        try tapKeys(app, "runn")
+        let suggestion = app.buttons.matching(NSPredicate(format: "label == %@", "Runnel")).firstMatch
+        XCTAssertTrue(suggestion.waitForExistence(timeout: uiTimeout), "suggestion 'Runnel' not found")
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            wait { app.state == .runningBackground || app.state == .runningBackgroundSuspended },
+            "app must reach background before being activated again"
+        )
+        app.activate()
+        XCTAssertTrue(
+            app.wait(for: .runningForeground, timeout: uiTimeout),
+            "app must return to foreground"
+        )
+        XCTAssertTrue(
+            wait { self.display(app).value as? String == "selected" },
+            "word must be marked selected after returning from background"
+        )
+
+        suggestion.tap()
+        XCTAssertTrue(waitForDisplay(app, text: "runnel"), "suggestion choice must fill the field")
+
+        try tapKeys(app, "x")
+        XCTAssertTrue(
+            waitForDisplay(app, text: "runnelx"),
+            "typing after a suggestion must append, not replace the chosen word"
+        )
         app.terminate()
     }
 

@@ -1,26 +1,29 @@
 name: build
 
 on:
+  pull_request:
   push:
     branches: [main]
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27.2
+      - name: Select Xcode 26.6
         run: |
-          sudo xcode-select -s /Applications/Xcode_27.2.app
-          version="$(xcodebuild -version | head -n1)"
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app
+          version="$(xcodebuild -version)"
+          version="${version%%$'\n'*}"
           echo "$version"
           case "$version" in
-            "Xcode 27.2"*) ;;
-            *) echo "expected Xcode 27.2, got: $version" >&2; exit 1 ;;
+            "Xcode 26.6"*) ;;
+            *) echo "expected Xcode 26.6, got: $version" >&2; exit 1 ;;
           esac
 
       - name: Show toolchain
@@ -30,17 +33,12 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           python3 --version
 
-      - name: Build dictionary (WikDict en-ru -> SQLite)
-        run: |
-          python3 tools/build_dict_wikdict.py \
-            --src Resources/en-ru.sqlite3 \
-            --out Resources/dict.sqlite
-
-      - name: Verify dictionary counters
-        run: |
-          python3 tools/verify_dict.py \
-            --src Resources/en-ru.sqlite3 \
-            --db Resources/dict.sqlite
+      # Источники словаря (en-ru.sqlite3, kaikki) в репозиторий не входят и в
+      # CI недоступны. Поэтому здесь проверяется готовый закоммиченный
+      # Resources/dict.sqlite (схема v3), а не пересборка из исходников.
+      # Пересборка и сверка с источниками — локально (docs/dictionary-sources.md).
+      - name: Verify committed dictionary
+        run: python3 tools/verify_dict.py --db-only --db Resources/dict.sqlite
 
       - name: Archive without signing
         run: |

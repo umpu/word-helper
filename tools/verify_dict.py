@@ -5,10 +5,15 @@ Rebuilds the merge in memory with the same functions as
 ``build_dict_merged.py`` and checks that the SQLite file stores exactly the
 expected lemmas, rows, translations, senses, IPA and examples.
 
+Without the source files (for example in CI) the committed dictionary is
+verified on its own with ``--db-only``: schema, integrity, JSON, counters and
+data-quality checks that do not require rebuilding the merge.
+
 Usage:
     python3 tools/verify_dict.py --kaikki path/to/full.jsonl.gz
     python3 tools/verify_dict.py --src Resources/en-ru.sqlite3 \
         --kaikki path/to/full.jsonl.gz --db Resources/dict.sqlite
+    python3 tools/verify_dict.py --db-only --db Resources/dict.sqlite
 """
 
 from __future__ import annotations
@@ -27,6 +32,42 @@ import build_dict_merged as builder  # noqa: E402
 import build_dict_wikdict as wikdict  # noqa: E402
 
 MAX_EXAMPLES = builder.MAX_EXAMPLES_PER_LEMMA
+
+# Quality checks reported by scan_db(). Empty/uppercase normalized keys and
+# unknown POS are hard invariants. The three ceilings below are pinned to the
+# current committed dictionary so CI catches regressions without pretending
+# the data is cleaner than it is; as the builder is improved they should be
+# lowered. See WH-5/WH-12/WH-18.
+MAX_SENSE_LENGTH = 1000
+MAX_EMPTY_POS_PERCENT = 26.0
+MAX_SUSPICIOUS_HEADWORDS = 270
+KNOWN_POS = {
+    "",
+    "Adjective",
+    "Adverb",
+    "Article",
+    "Conjunction",
+    "Contraction",
+    "Determiner",
+    "Interfix",
+    "Interjection",
+    "Noun",
+    "Number",
+    "Numeral",
+    "Particle",
+    "Phrase",
+    "Postposition",
+    "Preposition",
+    "Prepositional_phrase",
+    "Prefix",
+    "Pronoun",
+    "Proper_noun",
+    "Proverb",
+    "Punctuation",
+    "Suffix",
+    "Symbol",
+    "Verb",
+}
 
 
 def scan_kaikki(path: str) -> dict[str, int]:
@@ -86,7 +127,7 @@ def scan_wikdict(path: str) -> dict[str, int]:
     return {"lemmas": len(lemmas), "rows": rows, "tokens": tokens}
 
 
-def scan_db(path: str) -> dict[str, int]:
+def scan_db(path: str) -> dict[str, int | float]:
     conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(entries)")}
@@ -142,6 +183,30 @@ def scan_db(path: str) -> dict[str, int]:
         ).fetchone()[0]
         integrity = conn.execute("PRAGMA integrity_check").fetchone()[0]
         version = conn.execute("PRAGMA user_version").fetchone()[0]
+        empty_pos = conn.execute(
+            "SELECT COUNT(*) FROM entries WHERE pos = ''"
+        ).fetchone()[0]
+        invalid_headwords = conn.execute(
+            "SELECT COUNT(*) FROM entries WHERE "
+            "headword_normalized = '' "
+            "OR headword_normalized <> TRIM(headword_normalized) "
+            "OR headword_normalized <> LOWER(headword_normalized)"
+        ).fetchone()[0]
+        suspicious_headwords = conn.execute(
+            "SELECT COUNT(*) FROM entries WHERE "
+            "headword_normalized GLOB '*[А-Яа-яЁё]*' "
+            "OR instr(headword, '[') > 0 OR instr(headword, ']') > 0 "
+            "OR headword LIKE '#%'"
+        ).fetchone()[0]
+        max_sense_length = conn.execute(
+            "SELECT COALESCE(MAX(LENGTH(sense)), 0) FROM entries"
+        ).fetchone()[0]
+        unknown_pos = conn.execute(
+            "SELECT COUNT(*) FROM entries WHERE pos NOT IN ("
+            + ",".join("?" for _ in KNOWN_POS)
+            + ")",
+            sorted(KNOWN_POS),
+        ).fetchone()[0]
     finally:
         conn.close()
 
@@ -155,6 +220,27 @@ def scan_db(path: str) -> dict[str, int]:
         raise SystemExit(f"{max_per_lemma} examples on one lemma (max {MAX_EXAMPLES})")
     if integrity != "ok":
         raise SystemExit(f"integrity_check: {integrity}")
+    empty_pos_percent = 100.0 * empty_pos / rows if rows else 0.0
+    if empty_pos_percent > MAX_EMPTY_POS_PERCENT:
+        raise SystemExit(
+            f"{empty_pos} rows without pos ({empty_pos_percent:.2f}%, "
+            f"max {MAX_EMPTY_POS_PERCENT:.2f}%)"
+        )
+    if invalid_headwords:
+        raise SystemExit(
+            f"{invalid_headwords} entries with invalid headword_normalized"
+        )
+    if suspicious_headwords > MAX_SUSPICIOUS_HEADWORDS:
+        raise SystemExit(
+            f"{suspicious_headwords} entries with suspicious headwords "
+            f"(max {MAX_SUSPICIOUS_HEADWORDS})"
+        )
+    if max_sense_length > MAX_SENSE_LENGTH:
+        raise SystemExit(
+            f"sense length {max_sense_length} exceeds {MAX_SENSE_LENGTH}"
+        )
+    if unknown_pos:
+        raise SystemExit(f"{unknown_pos} entries with unknown pos")
 
     return {
         "rows": rows,
@@ -165,6 +251,12 @@ def scan_db(path: str) -> dict[str, int]:
         "examples": examples,
         "max_per_lemma": max_per_lemma,
         "version": version,
+        "empty_pos": empty_pos,
+        "empty_pos_percent": empty_pos_percent,
+        "invalid_headwords": invalid_headwords,
+        "suspicious_headwords": suspicious_headwords,
+        "max_sense_length": max_sense_length,
+        "unknown_pos": unknown_pos,
     }
 
 
@@ -185,7 +277,44 @@ def main() -> int:
         default=os.path.join("Resources", "dict.sqlite"),
         help="built SQLite dictionary",
     )
+    parser.add_argument(
+        "--db-only",
+        action="store_true",
+        help="verify the committed SQLite file without the source dictionaries",
+    )
     args = parser.parse_args()
+
+    if args.db_only:
+        if not os.path.exists(args.db):
+            raise SystemExit(f"SQLite not found: {args.db}")
+        db = scan_db(args.db)
+        print(f"SQLite     : {args.db}")
+        print()
+        print(f"user_version: {db['version']} (expected {builder.SCHEMA_VERSION})")
+        print(
+            f"rows: {db['rows']}, lemmas: {db['lemmas']}, "
+            f"translations: {db['translations']}, senses: {db['senses']}, "
+            f"ipa: {db['ipa']}, examples: {db['examples']}"
+        )
+        print(
+            f"empty pos: {db['empty_pos']} ({db['empty_pos_percent']:.2f}%), "
+            f"invalid headwords: {db['invalid_headwords']}, "
+            f"suspicious headwords: {db['suspicious_headwords']}, "
+            f"max sense length: {db['max_sense_length']}, "
+            f"unknown pos: {db['unknown_pos']}"
+        )
+        if db["version"] != builder.SCHEMA_VERSION:
+            print(
+                f"вердикт: расходится — user_version {db['version']} "
+                f"vs {builder.SCHEMA_VERSION}"
+            )
+            return 1
+        print(
+            "вердикт: готовый словарь корректен — "
+            f"схема v{db['version']}, {db['rows']} строк, "
+            f"{db['translations']} переводов"
+        )
+        return 0
 
     if not args.kaikki:
         raise SystemExit("missing --kaikki: pass the kaikki EN→RU JSONL slice")
@@ -257,6 +386,13 @@ def main() -> int:
     ipa_pct = 100.0 * db["ipa"] / db["rows"] if db["rows"] else 0
     sense_pct = 100.0 * db["senses"] / db["rows"] if db["rows"] else 0
     print(f"IPA coverage: {ipa_pct:.2f}% of rows; sense coverage: {sense_pct:.2f}%")
+    print(
+        f"empty pos: {db['empty_pos']} ({db['empty_pos_percent']:.2f}%), "
+        f"invalid headwords: {db['invalid_headwords']}, "
+        f"suspicious headwords: {db['suspicious_headwords']}, "
+        f"max sense length: {db['max_sense_length']}, "
+        f"unknown pos: {db['unknown_pos']}"
+    )
 
     ok = (
         db["rows"] == expected_rows
