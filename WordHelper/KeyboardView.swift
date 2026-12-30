@@ -70,8 +70,14 @@ struct KeyboardView: View {
             letterRow(rows[0], keyWidth: (width - keySpacing * 9) / 10)
             // Ряд 2 — 9 клавиш по одной колонке, колонки 1–9.
             letterRow(rows[1], keyWidth: columnWidth)
-            // Ряд 3 — 7 клавиш по одной колонке, начиная с колонки 2.
-            letterRow(rows[2], keyWidth: columnWidth, inset: columnWidth + keySpacing)
+            // Ряд 3 — 7 букв по одной колонке и клавиши апострофа/дефиса на
+            // 9-колоночной сетке: слева `'`, справа `-`, по одной колонке,
+            // чтобы слова вроде don't и mother-in-law можно было набрать.
+            HStack(spacing: keySpacing) {
+                letterKey("'", width: columnWidth)
+                letterRow(rows[2], keyWidth: columnWidth)
+                letterKey("-", width: columnWidth)
+            }
             actionRow
         }
         // Полоса над верхним рядом = межклавишный зазор, без отдельной константы.
@@ -94,15 +100,13 @@ struct KeyboardView: View {
         .onAppear { feedback.prepare() }
     }
 
-    /// Ряд букв с заданной шириной клавиши. `inset` — одинаковое поле слева и
-    /// справа (для ряда `z…m` оно равно одной колонке плюс зазор).
-    private func letterRow(_ letters: [String], keyWidth: CGFloat, inset: CGFloat = 0) -> some View {
+    /// Ряд букв с заданной шириной клавиши.
+    private func letterRow(_ letters: [String], keyWidth: CGFloat) -> some View {
         HStack(spacing: keySpacing) {
             ForEach(letters, id: \.self) { letter in
                 letterKey(letter, width: keyWidth)
             }
         }
-        .padding(.horizontal, inset)
     }
 
     /// Нижняя служебная строка на той же 9-колоночной сетке:

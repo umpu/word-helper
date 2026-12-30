@@ -6,7 +6,8 @@
 
 - [ ] Сборка под симулятор: `xcodebuild ... -sdk iphonesimulator ... build`
 - [ ] Сборка под устройство: `xcodebuild ... -sdk iphoneos ... build`
-- [ ] Если менялся словарь: `python3 tools/verify_dict.py` сходится
+- [ ] Если менялся словарь: `python3 tools/verify_dict.py --db-only` и
+      `python3 tools/verify_dict.py --kaikki ...` сходятся
 - [ ] Ручная проверка на симуляторе/устройстве
 
 ## Чек-лист

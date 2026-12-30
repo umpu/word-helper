@@ -171,6 +171,7 @@ struct ContentView: View {
                                 ForEach(words, id: \.self) { word in
                                     Button {
                                         query = word
+                                        isReplacing = false
                                         result = store.search(word)
                                     } label: {
                                         Text(word.displayHeadword)
@@ -338,6 +339,8 @@ struct ContentView: View {
         case "Postposition": return "послелог"
         case "Interfix": return "интерфикс"
         case "Symbol": return "символ"
+        case "Contraction", "contraction": return "сокр."
+        case "Punctuation", "punct": return "пункт."
         case "": return "—"
         default: return pos
         }
